@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>唯美动漫 · 幽光紫蝶花束</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #080b12;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", sans-serif;
+    }
+
+    #gl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      background: #080b12 url('./assets/artwork.jpg') center / cover no-repeat;
+    }
+
+    #fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      pointer-events: none;
+    }
+
+    #clock-hud {
+      position: fixed;
+      left: 44px;
+      bottom: 38px;
+      pointer-events: none;
+      color: rgba(248, 242, 255, 0.94);
+      text-shadow:
+        0 2px 24px rgba(20, 12, 34, 0.72),
+        0 1px 5px rgba(12, 8, 24, 0.55);
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    #clock-tag {
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: rgba(214, 178, 255, 0.90);
+      margin-bottom: 6px;
+    }
+
+    #clock-time {
+      font-size: clamp(44px, 4.4vw, 68px);
+      font-weight: 200;
+      letter-spacing: -0.025em;
+      line-height: 1.02;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #clock-date {
+      margin-top: 6px;
+      padding-left: 3px;
+      font-size: clamp(12px, 1.0vw, 14px);
+      font-weight: 400;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(255, 224, 184, 0.86);
+      -webkit-font-smoothing: antialiased;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <canvas id="fx-canvas"></canvas>
+
+  <div id="clock-hud" class="hidden" aria-hidden="true">
+    <div id="clock-tag">VIOLET BUTTERFLY · ETHER VEIL</div>
+    <div id="clock-time">--:--</div>
+    <div id="clock-date">---</div>
+  </div>
+
+  <script src="./assets/artwork-data.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const CONFIG = {
+        showHUD: false,
+        targetFPS: 60,
+        maxDPR: 2.0,
+        zoomSafety: 1.028,
+        casSharpness: 0.34,
+        imgWidth: 3840,
+        imgHeight: 2160,
+        parallaxDamping: 4.8,
+        butterflyCount: 9,
+        pollenCount: 52,
+      };
+
+      const glCanvas = document.getElementById('gl-canvas');
+      const fxCanvas = document.getElementById('fx-canvas');
+      const fxCtx = fxCanvas.getContext('2d', { alpha: true });
+      const hudEl = document.getElementById('clock-hud');
+      const timeEl = document.getElementById('clock-time');
+      const dateEl = document.getElementById('clock-date');
+
+      const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      let lastMinuteKey = '';
+
+      function syncHudVisibility() {
+        hudEl.classList.toggle('hidden', !CONFIG.showHUD);
+      }
+      syncHudVisibility();
+
+      function updateClock(force) {
+        if (!CONFIG.showHUD && !force) return;
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const key = hh + ':' + mm + ':' + now.getDate();
+        if (!force && key === lastMinuteKey) return;
+        lastMinuteKey = key;
+        timeEl.textContent = hh + ':' + mm;
+        dateEl.textContent = WEEKDAYS[now.getDay()] + ' · ' + MONTHS[now.getMonth()] + ' ' + now.getDate();
+      }
+      updateClock(false);
+      setInterval(() => updateClock(false), 1000);
+
+      window.__wallpaperSetShowClock = (show) => {
+        CONFIG.showHUD = Boolean(show);
+        syncHudVisibility();
+        if (CONFIG.showHUD) updateClock(true);
+      };
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'h' || e.key === 'H') {
+          window.__wallpaperSetShowClock(!CONFIG.showHUD);
+        }
+      });
+
+      const gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        preserveDrawingBuffer: true,
+        powerPreference: 'default',
+      });
+
+      let glReady = false;
+      let contextLost = false;
+      let program = null;
+      let texture = null;
+      let uniforms = null;
+
+      glCanvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        contextLost = true;
+      }, false);
+
+      glCanvas.addEventListener('webglcontextrestored', () => {
+        contextLost = false;
+        initWebGL();
+      }, false);
+
+      const VERT_SRC = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      const FRAG_SRC = `
+        precision highp float;
+
+        uniform sampler2D u_tex;
+        uniform vec2 u_resolution;
+        uniform vec2 u_imgSize;
+        uniform float u_time;
+        uniform vec2 u_mouse;
+        uniform float u_breeze;
+        uniform float u_zoomSafety;
+        uniform float u_sharpness;
+
+        varying vec2 v_uv;
+
+        float ellipseMask(vec2 p, vec2 c, vec2 r, float inner, float outer) {
+          float d = length((p - c) / r);
+          return 1.0 - smoothstep(inner, outer, d);
+        }
+
+        vec2 toCoverUv(vec2 screenUv) {
+          float screenAspect = u_resolution.x / max(u_resolution.y, 1.0);
+          float imgAspect = u_imgSize.x / max(u_imgSize.y, 1.0);
+          vec2 centered = screenUv - 0.5;
+          if (screenAspect > imgAspect) {
+            centered.y *= imgAspect / screenAspect;
+          } else {
+            centered.x *= screenAspect / imgAspect;
+          }
+          centered /= u_zoomSafety;
+          return centered + 0.5;
+        }
+
+        vec3 sampleCrisp(vec2 uv, float amount) {
+          vec2 texel = 1.0 / u_imgSize;
+          vec3 c = texture2D(u_tex, uv).rgb;
+          if (amount <= 0.001) return c;
+          vec3 n = texture2D(u_tex, uv + vec2(0.0, -texel.y)).rgb;
+          vec3 s = texture2D(u_tex, uv + vec2(0.0,  texel.y)).rgb;
+          vec3 e = texture2D(u_tex, uv + vec2( texel.x, 0.0)).rgb;
+          vec3 w = texture2D(u_tex, uv + vec2(-texel.x, 0.0)).rgb;
+          vec3 minRGB = min(c, min(min(n, s), min(e, w)));
+          vec3 maxRGB = max(c, max(max(n, s), max(e, w)));
+          vec3 amp = sqrt(clamp(min(minRGB, 1.0 - maxRGB) / max(maxRGB, vec3(0.0001)), 0.0, 1.0));
+          vec3 weight = amp * (-1.0 / mix(8.0, 5.0, clamp(amount, 0.0, 1.0)));
+          vec3 sharpened = (c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
+          return clamp(mix(c, sharpened, clamp(amount * 1.45, 0.0, 1.0)), 0.0, 1.0);
+        }
+
+        void main() {
+          vec2 baseUv = toCoverUv(v_uv);
+          float t = u_time;
+
+          // Multi-layer depth: dark void -> veiled girl -> left bouquet -> foreground sunlit arm
+          float faceProtect = ellipseMask(baseUv, vec2(0.530, 0.375), vec2(0.078, 0.095), 0.54, 1.12);
+          float girlMask = ellipseMask(baseUv, vec2(0.515, 0.540), vec2(0.220, 0.440), 0.42, 1.08);
+          float bouquetMask = ellipseMask(baseUv, vec2(0.265, 0.720), vec2(0.215, 0.285), 0.32, 1.08);
+          float fgHand = ellipseMask(baseUv, vec2(0.840, 0.720), vec2(0.240, 0.280), 0.35, 1.08);
+
+          float depth = 0.12;
+          depth = mix(depth, 0.58, girlMask);
+          depth = mix(depth, 0.74, bouquetMask);
+          depth = mix(depth, 0.92, fgHand);
+
+          vec2 parallaxShift = u_mouse * vec2(0.0120, 0.0068) * (depth - 0.45);
+
+          // Delicate lace veil & wildflower bouquet breeze
+          float veilMask = ellipseMask(baseUv, vec2(0.52, 0.22), vec2(0.26, 0.22), 0.28, 1.08) * (1.0 - faceProtect);
+          float swayRegion = clamp(max(bouquetMask * 0.9, veilMask * 0.7), 0.0, 1.0);
+          float w1 = sin(t * 1.12 + baseUv.x * 7.8 + baseUv.y * 5.2);
+          float w2 = cos(t * 1.68 - baseUv.x * 11.0);
+          vec2 swayShift = vec2(w1 * 0.0017, w2 * 0.0010) * swayRegion * u_breeze;
+
+          // Calm breathing on dress bodice
+          float breathMask = ellipseMask(baseUv, vec2(0.500, 0.800), vec2(0.140, 0.145), 0.35, 1.05) * (1.0 - faceProtect);
+          vec2 breathShift = vec2(0.0, sin(t * 1.05) * 0.0028) * breathMask;
+
+          vec2 sampleUv = clamp(baseUv + parallaxShift - swayShift - breathShift, vec2(0.001), vec2(0.999));
+          vec3 col = sampleCrisp(sampleUv, u_sharpness);
+
+          // Ethereal bioluminescent pulse on the centerpiece & veil violet butterflies
+          float bflyCenter = ellipseMask(sampleUv, vec2(0.612, 0.422), vec2(0.068, 0.088), 0.15, 1.08);
+          float bflyVeil = ellipseMask(sampleUv, vec2(0.462, 0.260), vec2(0.056, 0.072), 0.15, 1.08);
+          float bflyPulse = 0.5 + 0.5 * sin(t * 2.1);
+          col += vec3(0.68, 0.44, 1.00) * (bflyCenter + bflyVeil * 0.75) * (0.045 + 0.075 * bflyPulse);
+
+          // Warm golden-amber sunlight shaft from right foreground fingertip
+          float goldBeam = ellipseMask(sampleUv, vec2(0.70, 0.52), vec2(0.26, 0.32), 0.12, 1.12);
+          float beamBreath = 0.5 + 0.5 * sin(t * 0.58 + 0.7);
+          col += vec3(1.00, 0.78, 0.48) * goldBeam * (0.018 + 0.022 * beamBreath);
+
+          vec2 vig = (v_uv - 0.5) * vec2(1.06, 1.04);
+          col *= 1.0 - smoothstep(0.50, 1.08, dot(vig, vig)) * 0.14;
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `;
+
+      function compileShader(type, source) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, source);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          console.error('Shader error:', gl.getShaderInfoLog(sh));
+          gl.deleteShader(sh);
+          return null;
+        }
+        return sh;
+      }
+
+      function initWebGL() {
+        if (!gl) return;
+        const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+        const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+        if (!vs || !fs) return;
+        program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+        gl.useProgram(program);
+
+        const posBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+        const posLoc = gl.getAttribLocation(program, 'a_pos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        uniforms = {
+          u_tex: gl.getUniformLocation(program, 'u_tex'),
+          u_resolution: gl.getUniformLocation(program, 'u_resolution'),
+          u_imgSize: gl.getUniformLocation(program, 'u_imgSize'),
+          u_time: gl.getUniformLocation(program, 'u_time'),
+          u_mouse: gl.getUniformLocation(program, 'u_mouse'),
+          u_breeze: gl.getUniformLocation(program, 'u_breeze'),
+          u_zoomSafety: gl.getUniformLocation(program, 'u_zoomSafety'),
+          u_sharpness: gl.getUniformLocation(program, 'u_sharpness'),
+        };
+
+        texture = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([12, 10, 18, 255]));
+
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          if (contextLost) return;
+          CONFIG.imgWidth = img.naturalWidth || 3840;
+          CONFIG.imgHeight = img.naturalHeight || 2160;
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          glReady = true;
+        };
+        img.onerror = () => {
+          if (img.src !== './assets/artwork.jpg') img.src = './assets/artwork.jpg';
+        };
+        img.src = window.WALLPAPER_ARTWORK_DATA_URL || './assets/artwork.jpg';
+      }
+
+      let viewW = window.innerWidth || 1920;
+      let viewH = window.innerHeight || 1080;
+      let dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+      const mouse = { tx: 0, ty: 0, x: 0, y: 0, nx: 0.5, ny: 0.5, prevNx: 0.5, prevNy: 0.5, vx: 0, vy: 0 };
+      let breezeBoost = 0;
+
+      function clamp01(v) {
+        return Math.max(0, Math.min(1, v));
+      }
+
+      function handlePointer(nx, ny) {
+        const cx = clamp01(Number(nx));
+        const cy = clamp01(Number(ny));
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+        mouse.nx = cx;
+        mouse.ny = cy;
+        mouse.tx = (cx - 0.5) * 2.0;
+        mouse.ty = (cy - 0.5) * 2.0;
+      }
+
+      window.__wallpaperMouseMove = handlePointer;
+      window.addEventListener('mousemove', (e) => {
+        handlePointer(e.clientX / Math.max(viewW, 1), e.clientY / Math.max(viewH, 1));
+      }, { passive: true });
+
+      // -----------------------------------------------------------------------
+      // Canvas2D FX: Phantom Violet Butterflies + Golden-Amethyst Fairy Pollen
+      // -----------------------------------------------------------------------
+      const POLLEN_COLORS = [
+        [204, 156, 255], // luminous violet
+        [168, 128, 255], // deep amethyst
+        [255, 224, 168], // warm sunlit champagne gold
+        [236, 214, 255], // ethereal lavender white
+      ];
+
+      const pollens = Array.from({ length: CONFIG.pollenCount }, () => {
+        const depth = 0.25 + Math.random() * 0.75;
+        return {
+          x: Math.random(),
+          y: Math.random(),
+          vx: (Math.random() - 0.5) * 0.011,
+          vy: -(0.005 + Math.random() * 0.011),
+          swirlVx: 0,
+          swirlVy: 0,
+          depth,
+          size: 1.4 + depth * 3.0,
+          phase: Math.random() * Math.PI * 2,
+          speed: 1.1 + Math.random() * 2.0,
+          col: POLLEN_COLORS[Math.floor(Math.random() * POLLEN_COLORS.length)],
+        };
+      });
+
+      const butterflies = Array.from({ length: CONFIG.butterflyCount }, (_, i) => {
+        const leftSide = i % 2 === 0;
+        const depth = 0.35 + Math.random() * 0.65;
+        return {
+          x: leftSide ? (0.06 + Math.random() * 0.34) : (0.64 + Math.random() * 0.32),
+          y: 0.12 + Math.random() * 0.68,
+          vx: (Math.random() - 0.5) * 0.024,
+          vy: (Math.random() - 0.5) * 0.018,
+          swirlVx: 0,
+          swirlVy: 0,
+          depth,
+          size: (7.5 + depth * 9.0) * (0.8 + Math.random() * 0.4),
+          flapPhase: Math.random() * Math.PI * 2,
+          flapSpeed: 5.5 + Math.random() * 3.8,
+          wanderPhase: Math.random() * Math.PI * 2,
+          hueWarm: Math.random() < 0.28,
+        };
+      });
+
+      function drawPhantomButterfly(ctx, px, py, size, angle, flap, warm, alpha) {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(angle);
+        const wingScale = 0.22 + 0.78 * Math.abs(Math.sin(flap));
+        const c1 = warm ? [255, 206, 174] : [196, 138, 255];
+        const c2 = warm ? [228, 152, 255] : [126, 98, 255];
+
+        const aura = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 2.2);
+        aura.addColorStop(0, `rgba(${c1[0]},${c1[1]},${c1[2]},${(alpha * 0.48).toFixed(3)})`);
+        aura.addColorStop(1, `rgba(${c2[0]},${c2[1]},${c2[2]},0)`);
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 2.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        for (let side = -1; side <= 1; side += 2) {
+          ctx.save();
+          ctx.scale(side * wingScale, 1);
+          const wg = ctx.createRadialGradient(size * 0.45, -size * 0.15, 0, size * 0.4, 0, size * 1.15);
+          wg.addColorStop(0, `rgba(255,244,255,${Math.min(1, alpha * 1.1).toFixed(3)})`);
+          wg.addColorStop(0.5, `rgba(${c1[0]},${c1[1]},${c1[2]},${(alpha * 0.85).toFixed(3)})`);
+          wg.addColorStop(1, `rgba(${c2[0]},${c2[1]},${c2[2]},${(alpha * 0.25).toFixed(3)})`);
+          ctx.fillStyle = wg;
+
+          // Upper wing
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.bezierCurveTo(size * 0.45, -size * 0.95, size * 1.35, -size * 0.65, size * 0.95, -size * 0.05);
+          ctx.quadraticCurveTo(size * 0.5, size * 0.12, 0, 0);
+          ctx.fill();
+
+          // Lower wing
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.bezierCurveTo(size * 0.85, size * 0.12, size * 0.85, size * 0.88, size * 0.25, size * 0.72);
+          ctx.quadraticCurveTo(size * 0.08, size * 0.35, 0, 0);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      function renderFX(dt, elapsed) {
+        if (!fxCtx) return;
+        fxCtx.clearRect(0, 0, viewW, viewH);
+        const scaleRef = Math.min(viewW, viewH) / 1080;
+        const mxPx = mouse.nx * viewW;
+        const myPx = mouse.ny * viewH;
+        const interactR = Math.min(viewW, viewH) * 0.24;
+
+        fxCtx.save();
+        fxCtx.globalCompositeOperation = 'lighter';
+
+        // 1. Floating Amethyst & Champagne-Gold Fairy Pollen
+        for (let i = 0; i < pollens.length; i++) {
+          const p = pollens[i];
+          const px = (p.x - mouse.x * 0.015 * p.depth) * viewW;
+          const py = (p.y - mouse.y * 0.009 * p.depth) * viewH;
+          const dx = px - mxPx;
+          const dy = py - myPx;
+          const dist = Math.hypot(dx, dy);
+          if (dist < interactR && dist > 1) {
+            const inf = Math.pow(1 - dist / interactR, 1.5);
+            p.swirlVx += (mouse.vx * 0.32 - (dy / dist) * 0.06) * inf * dt * 2.2;
+            p.swirlVy += (mouse.vy * 0.32 + (dx / dist) * 0.06) * inf * dt * 2.2;
+          }
+          const damp = Math.exp(-2.2 * dt);
+          p.swirlVx *= damp;
+          p.swirlVy *= damp;
+          p.x += (p.vx + Math.sin(elapsed * 0.75 + p.phase) * 0.006 + p.swirlVx) * dt;
+          p.y += (p.vy + Math.cos(elapsed * 0.85 + p.phase) * 0.005 + p.swirlVy) * dt;
+
+          if (p.y < -0.05) { p.y = 1.05; p.x = Math.random(); }
+          if (p.x < -0.05) p.x = 1.05;
+          if (p.x > 1.05) p.x = -0.05;
+
+          const pulse = 0.20 + 0.80 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * p.speed + p.phase), 1.8);
+          const drawX = (p.x - mouse.x * 0.015 * p.depth) * viewW;
+          const drawY = (p.y - mouse.y * 0.009 * p.depth) * viewH;
+          const rad = p.size * (2.2 + pulse * 1.9) * scaleRef;
+          const alpha = (0.24 + p.depth * 0.42) * pulse;
+
+          const grad = fxCtx.createRadialGradient(drawX, drawY, 0, drawX, drawY, rad);
+          grad.addColorStop(0, `rgba(255,250,255,${Math.min(1, alpha * 1.15).toFixed(3)})`);
+          grad.addColorStop(0.4, `rgba(${p.col[0]},${p.col[1]},${p.col[2]},${(alpha * 0.65).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${p.col[0]},${p.col[1]},${p.col[2]},0)`);
+          fxCtx.fillStyle = grad;
+          fxCtx.beginPath();
+          fxCtx.arc(drawX, drawY, rad, 0, Math.PI * 2);
+          fxCtx.fill();
+        }
+
+        // 2. Luminous Phantom Violet Butterflies Fluttering Around Veil & Bouquet
+        for (let i = 0; i < butterflies.length; i++) {
+          const b = butterflies[i];
+          const px = (b.x - mouse.x * 0.018 * b.depth) * viewW;
+          const py = (b.y - mouse.y * 0.011 * b.depth) * viewH;
+          const dx = px - mxPx;
+          const dy = py - myPx;
+          const dist = Math.hypot(dx, dy);
+          if (dist < interactR * 1.15 && dist > 1) {
+            const inf = Math.pow(1 - dist / (interactR * 1.15), 1.4);
+            b.swirlVx += ((dx / dist) * 0.09 + mouse.vx * 0.22) * inf * dt * 2.0;
+            b.swirlVy += ((dy / dist) * 0.09 + mouse.vy * 0.22) * inf * dt * 2.0;
+          }
+          const damp = Math.exp(-1.9 * dt);
+          b.swirlVx *= damp;
+          b.swirlVy *= damp;
+
+          const wx = Math.sin(elapsed * 0.65 + b.wanderPhase) * 0.022;
+          const wy = Math.cos(elapsed * 0.92 + b.wanderPhase * 1.4) * 0.016;
+          const tvx = b.vx + wx + b.swirlVx;
+          const tvy = b.vy + wy + b.swirlVy;
+          b.x += tvx * dt;
+          b.y += tvy * dt;
+
+          // Keep softly framed without crowding the face center
+          if (b.x < 0.03) { b.x = 0.03; b.vx = Math.abs(b.vx); }
+          if (b.x > 0.97) { b.x = 0.97; b.vx = -Math.abs(b.vx); }
+          if (b.y < 0.06) { b.y = 0.06; b.vy = Math.abs(b.vy); }
+          if (b.y > 0.92) { b.y = 0.92; b.vy = -Math.abs(b.vy); }
+
+          const drawX = (b.x - mouse.x * 0.018 * b.depth) * viewW;
+          const drawY = (b.y - mouse.y * 0.011 * b.depth) * viewH;
+          const heading = Math.atan2(tvy, tvx) + Math.PI * 0.5;
+          const shimmer = 0.52 + 0.48 * Math.sin(elapsed * 1.5 + b.wanderPhase);
+          drawPhantomButterfly(
+            fxCtx,
+            drawX,
+            drawY,
+            b.size * scaleRef,
+            heading * 0.35,
+            elapsed * b.flapSpeed + b.flapPhase,
+            b.hueWarm,
+            (0.42 + b.depth * 0.38) * shimmer
+          );
+        }
+
+        fxCtx.restore();
+      }
+
+      function resize() {
+        viewW = Math.max(window.innerWidth || 1920, 1);
+        viewH = Math.max(window.innerHeight || 1080, 1);
+        dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+        const cw = Math.round(viewW * dpr);
+        const ch = Math.round(viewH * dpr);
+        glCanvas.width = cw;
+        glCanvas.height = ch;
+        fxCanvas.width = cw;
+        fxCanvas.height = ch;
+        if (fxCtx) fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (gl && !contextLost) gl.viewport(0, 0, cw, ch);
+      }
+      window.addEventListener('resize', resize, { passive: true });
+
+      let pausedByHost = false;
+      let rafId = null;
+      let elapsed = 0;
+      let lastFrameTime = performance.now();
+      const frameMinMs = 1000 / CONFIG.targetFPS;
+
+      function resumeLoop() {
+        if (!pausedByHost && !document.hidden && rafId === null) {
+          lastFrameTime = performance.now();
+          rafId = requestAnimationFrame(tick);
+        }
+      }
+
+      window.__wallpaperSetPaused = (paused) => {
+        pausedByHost = Boolean(paused);
+        if (pausedByHost && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        } else {
+          resumeLoop();
+        }
+      };
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        } else {
+          resumeLoop();
+        }
+      });
+
+      function tick(now) {
+        if (pausedByHost || document.hidden) {
+          rafId = null;
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+
+        const rawMs = now - lastFrameTime;
+        if (rawMs < frameMinMs * 0.85) return;
+        lastFrameTime = now;
+
+        const dt = Math.min(rawMs / 1000, 0.04);
+        elapsed += dt;
+
+        const lerpAlpha = 1.0 - Math.exp(-CONFIG.parallaxDamping * dt);
+        mouse.x += (mouse.tx - mouse.x) * lerpAlpha;
+        mouse.y += (mouse.ty - mouse.y) * lerpAlpha;
+
+        const dvx = (mouse.nx - mouse.prevNx) / Math.max(dt, 0.008);
+        const dvy = (mouse.ny - mouse.prevNy) / Math.max(dt, 0.008);
+        mouse.prevNx = mouse.nx;
+        mouse.prevNy = mouse.ny;
+        const vBlend = 1.0 - Math.exp(-10.0 * dt);
+        mouse.vx += (dvx - mouse.vx) * vBlend;
+        mouse.vy += (dvy - mouse.vy) * vBlend;
+
+        const speed = Math.min(Math.hypot(mouse.vx, mouse.vy), 3.0);
+        breezeBoost += (Math.min(0.8, speed * 0.26) - breezeBoost) * (1.0 - Math.exp(-3.0 * dt));
+
+        if (gl && program && glReady && !contextLost) {
+          gl.useProgram(program);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.uniform1i(uniforms.u_tex, 0);
+          gl.uniform2f(uniforms.u_resolution, glCanvas.width, glCanvas.height);
+          gl.uniform2f(uniforms.u_imgSize, CONFIG.imgWidth, CONFIG.imgHeight);
+          gl.uniform1f(uniforms.u_time, elapsed);
+          gl.uniform2f(uniforms.u_mouse, mouse.x, mouse.y);
+          gl.uniform1f(uniforms.u_breeze, 1.0 + breezeBoost);
+          gl.uniform1f(uniforms.u_zoomSafety, CONFIG.zoomSafety);
+          gl.uniform1f(uniforms.u_sharpness, CONFIG.casSharpness);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+
+        renderFX(dt, elapsed);
+      }
+
+      resize();
+      initWebGL();
+      resumeLoop();
+    })();
+  </script>
+</body>
+</html>
