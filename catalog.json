@@ -1,0 +1,2512 @@
+{
+  "version": 1,
+  "appName": "WebWallpaper Studio",
+  "stats": {
+    "total": 87,
+    "dynamic": 42,
+    "static": 45,
+    "uhd4k": 63
+  },
+  "categories": [
+    {
+      "id": "all",
+      "label": "全部风格",
+      "count": 87
+    },
+    {
+      "id": "cute-anime",
+      "label": "可爱动漫",
+      "count": 29
+    },
+    {
+      "id": "cool-anime",
+      "label": "帅气动漫",
+      "count": 24
+    },
+    {
+      "id": "nature",
+      "label": "自然风景",
+      "count": 18
+    },
+    {
+      "id": "cyber-lofi",
+      "label": "赛博 / 治愈",
+      "count": 11
+    },
+    {
+      "id": "minimal",
+      "label": "极简艺术",
+      "count": 5
+    }
+  ],
+  "macDownloadPath": "downloads/WebWallpaper-macOS.zip",
+  "items": [
+    {
+      "slug": "cyberpunk-neon",
+      "title": "Cyberpunk Neon — 智能交互赛博朋克动态壁纸",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 12000342,
+      "preview": "wallpapers/cyberpunk-neon/preview.jpg",
+      "entry": "wallpapers/cyberpunk-neon/index.html",
+      "artwork": "wallpapers/cyberpunk-neon/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg",
+        "assets/eyes-sclera-data.js",
+        "assets/eyes-sclera.jpg"
+      ],
+      "features": [
+        "眼球追踪",
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 0
+    },
+    {
+      "slug": "anime-dyn-gojo-sunglasses",
+      "title": "帅气动漫 · 五条悟苍瞳墨镜",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2560537,
+      "preview": "wallpapers/anime-dyn-gojo-sunglasses/preview.jpg",
+      "entry": "wallpapers/anime-dyn-gojo-sunglasses/index.html",
+      "artwork": "wallpapers/anime-dyn-gojo-sunglasses/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 1
+    },
+    {
+      "slug": "anime-dyn-frieren-moon",
+      "title": "可爱动漫 · 星辉蓝花芙莉莲",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 3565208,
+      "preview": "wallpapers/anime-dyn-frieren-moon/preview.jpg",
+      "entry": "wallpapers/anime-dyn-frieren-moon/index.html",
+      "artwork": "wallpapers/anime-dyn-frieren-moon/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 2
+    },
+    {
+      "slug": "dyn-aurora-island",
+      "title": "幻彩极光 · 孤岛镜湖",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 3292793,
+      "preview": "wallpapers/dyn-aurora-island/preview.jpg",
+      "entry": "wallpapers/dyn-aurora-island/index.html",
+      "artwork": "wallpapers/dyn-aurora-island/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 3
+    },
+    {
+      "slug": "anime-dyn-raiden-stars",
+      "title": "帅气动漫 · 紫夜星河雷神",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 4439753,
+      "preview": "wallpapers/anime-dyn-raiden-stars/preview.jpg",
+      "entry": "wallpapers/anime-dyn-raiden-stars/index.html",
+      "artwork": "wallpapers/anime-dyn-raiden-stars/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 4
+    },
+    {
+      "slug": "dyn-totoro-starlight",
+      "title": "龙猫星夜 · 吉卜力微风",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 1048881,
+      "preview": "wallpapers/dyn-totoro-starlight/preview.jpg",
+      "entry": "wallpapers/dyn-totoro-starlight/index.html",
+      "artwork": "wallpapers/dyn-totoro-starlight/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 5
+    },
+    {
+      "slug": "anime-sakura",
+      "title": "Sakura Breeze — 樱花窗影少女",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 6971999,
+      "preview": "wallpapers/anime-sakura/preview.jpg",
+      "entry": "wallpapers/anime-sakura/index.html",
+      "artwork": "wallpapers/anime-sakura/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 6
+    },
+    {
+      "slug": "dyn-cyber-rain-alley",
+      "title": "霓虹雨巷 · 赛博之夜",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cyber-lofi",
+      "categoryLabel": "赛博 / 治愈",
+      "width": 2560,
+      "height": 1440,
+      "resolution": "2560×1440",
+      "is4K": false,
+      "sizeBytes": 2594959,
+      "preview": "wallpapers/dyn-cyber-rain-alley/preview.jpg",
+      "entry": "wallpapers/dyn-cyber-rain-alley/index.html",
+      "artwork": "wallpapers/dyn-cyber-rain-alley/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 7
+    },
+    {
+      "slug": "anime-dyn-yae-sakura",
+      "title": "可爱动漫 · 樱粉八重柔光",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2161933,
+      "preview": "wallpapers/anime-dyn-yae-sakura/preview.jpg",
+      "entry": "wallpapers/anime-dyn-yae-sakura/index.html",
+      "artwork": "wallpapers/anime-dyn-yae-sakura/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 8
+    },
+    {
+      "slug": "anime-dyn-tanjiro-blade",
+      "title": "帅气动漫 · 水之呼吸炭治郎",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2067374,
+      "preview": "wallpapers/anime-dyn-tanjiro-blade/preview.jpg",
+      "entry": "wallpapers/anime-dyn-tanjiro-blade/index.html",
+      "artwork": "wallpapers/anime-dyn-tanjiro-blade/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 9
+    },
+    {
+      "slug": "landscape-alpine-mirror",
+      "title": "Alpine Mirror — 雪山镜湖",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 5395868,
+      "preview": "wallpapers/landscape-alpine-mirror/preview.jpg",
+      "entry": "wallpapers/landscape-alpine-mirror/index.html",
+      "artwork": "wallpapers/landscape-alpine-mirror/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 10
+    },
+    {
+      "slug": "dyn-lofi-campfire",
+      "title": "星夜露营 · 温暖篝火",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cyber-lofi",
+      "categoryLabel": "赛博 / 治愈",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 8974247,
+      "preview": "wallpapers/dyn-lofi-campfire/preview.jpg",
+      "entry": "wallpapers/dyn-lofi-campfire/index.html",
+      "artwork": "wallpapers/dyn-lofi-campfire/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 11
+    },
+    {
+      "slug": "aurora-clock",
+      "title": "Aurora Clock — 动态壁纸",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "Canvas",
+      "category": "minimal",
+      "categoryLabel": "极简艺术",
+      "width": 0,
+      "height": 0,
+      "resolution": "实时矢量渲染",
+      "is4K": false,
+      "sizeBytes": 51477,
+      "preview": "wallpapers/aurora-clock/preview.jpg",
+      "entry": "wallpapers/aurora-clock/index.html",
+      "artwork": null,
+      "files": [
+        "index.html",
+        "preview.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "Canvas 动效",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "landscape-milkyway-valley",
+      "title": "Milky Way Valley — 阿尔卑斯星河",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 9133486,
+      "preview": "wallpapers/landscape-milkyway-valley/preview.jpg",
+      "entry": "wallpapers/landscape-milkyway-valley/index.html",
+      "artwork": "wallpapers/landscape-milkyway-valley/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "shader-waves",
+      "title": "Shader Waves — WebGL GLSL 动态壁纸",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "minimal",
+      "categoryLabel": "极简艺术",
+      "width": 0,
+      "height": 0,
+      "resolution": "实时矢量渲染",
+      "is4K": false,
+      "sizeBytes": 54992,
+      "preview": "wallpapers/shader-waves/preview.jpg",
+      "entry": "wallpapers/shader-waves/index.html",
+      "artwork": null,
+      "files": [
+        "index.html",
+        "preview.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-sunset-clouds",
+      "title": "Sunset Sky — 落日云海少女",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 14567109,
+      "preview": "wallpapers/anime-sunset-clouds/preview.jpg",
+      "entry": "wallpapers/anime-sunset-clouds/index.html",
+      "artwork": "wallpapers/anime-sunset-clouds/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-cloud-cat",
+      "title": "可爱动漫 · 云端漫步与白猫",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 1920,
+      "height": 1080,
+      "resolution": "1920×1080",
+      "is4K": false,
+      "sizeBytes": 686556,
+      "preview": "wallpapers/anime-dyn-cloud-cat/preview.jpg",
+      "entry": "wallpapers/anime-dyn-cloud-cat/index.html",
+      "artwork": "wallpapers/anime-dyn-cloud-cat/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-sunflower",
+      "title": "可爱动漫 · 向日葵夏日少女",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 2560,
+      "height": 1440,
+      "resolution": "2560×1440",
+      "is4K": false,
+      "sizeBytes": 2969054,
+      "preview": "wallpapers/anime-dyn-sunflower/preview.jpg",
+      "entry": "wallpapers/anime-dyn-sunflower/index.html",
+      "artwork": "wallpapers/anime-dyn-sunflower/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-nezuko-summer",
+      "title": "可爱动漫 · 夏日西瓜祢豆子",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 2560,
+      "height": 1440,
+      "resolution": "2560×1440",
+      "is4K": false,
+      "sizeBytes": 2307421,
+      "preview": "wallpapers/anime-dyn-nezuko-summer/preview.jpg",
+      "entry": "wallpapers/anime-dyn-nezuko-summer/index.html",
+      "artwork": "wallpapers/anime-dyn-nezuko-summer/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-glasses-girl",
+      "title": "可爱动漫 · 托腮眼镜少女",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 1920,
+      "height": 1080,
+      "resolution": "1920×1080",
+      "is4K": false,
+      "sizeBytes": 738767,
+      "preview": "wallpapers/anime-dyn-glasses-girl/preview.jpg",
+      "entry": "wallpapers/anime-dyn-glasses-girl/index.html",
+      "artwork": "wallpapers/anime-dyn-glasses-girl/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-march7-camera",
+      "title": "可爱动漫 · 星光相机少女",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2795436,
+      "preview": "wallpapers/anime-dyn-march7-camera/preview.jpg",
+      "entry": "wallpapers/anime-dyn-march7-camera/index.html",
+      "artwork": "wallpapers/anime-dyn-march7-camera/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-starry-witch",
+      "title": "可爱动漫 · 星夜白发魔女",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2761580,
+      "preview": "wallpapers/anime-dyn-starry-witch/preview.jpg",
+      "entry": "wallpapers/anime-dyn-starry-witch/index.html",
+      "artwork": "wallpapers/anime-dyn-starry-witch/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-starry-hairpin",
+      "title": "可爱动漫 · 星尘樱簪少女",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 1680934,
+      "preview": "wallpapers/anime-dyn-starry-hairpin/preview.jpg",
+      "entry": "wallpapers/anime-dyn-starry-hairpin/index.html",
+      "artwork": "wallpapers/anime-dyn-starry-hairpin/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-aurora-camp",
+      "title": "可爱动漫 · 极光雪夜露营少女",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 2560,
+      "height": 1440,
+      "resolution": "2560×1440",
+      "is4K": false,
+      "sizeBytes": 2248916,
+      "preview": "wallpapers/anime-dyn-aurora-camp/preview.jpg",
+      "entry": "wallpapers/anime-dyn-aurora-camp/index.html",
+      "artwork": "wallpapers/anime-dyn-aurora-camp/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-neko-desk",
+      "title": "可爱动漫 · 深夜猫耳画师",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 1920,
+      "height": 1080,
+      "resolution": "1920×1080",
+      "is4K": false,
+      "sizeBytes": 1429981,
+      "preview": "wallpapers/anime-dyn-neko-desk/preview.jpg",
+      "entry": "wallpapers/anime-dyn-neko-desk/index.html",
+      "artwork": "wallpapers/anime-dyn-neko-desk/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "眼球追踪",
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-raindrop-eyes",
+      "title": "可爱动漫 · 雨滴紫花清眸",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 2508,
+      "height": 1411,
+      "resolution": "2508×1411",
+      "is4K": false,
+      "sizeBytes": 2081258,
+      "preview": "wallpapers/anime-dyn-raindrop-eyes/preview.jpg",
+      "entry": "wallpapers/anime-dyn-raindrop-eyes/index.html",
+      "artwork": "wallpapers/anime-dyn-raindrop-eyes/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-rainy-window",
+      "title": "可爱动漫 · 霓虹雨夜窗边",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 4495895,
+      "preview": "wallpapers/anime-dyn-rainy-window/preview.jpg",
+      "entry": "wallpapers/anime-dyn-rainy-window/index.html",
+      "artwork": "wallpapers/anime-dyn-rainy-window/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-violet-butterfly",
+      "title": "唯美动漫 · 幽光紫蝶花束",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 8264261,
+      "preview": "wallpapers/anime-dyn-violet-butterfly/preview.jpg",
+      "entry": "wallpapers/anime-dyn-violet-butterfly/index.html",
+      "artwork": "wallpapers/anime-dyn-violet-butterfly/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-sukuna-flame",
+      "title": "帅气动漫 · 宿傩赤焰特写",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 4186485,
+      "preview": "wallpapers/anime-dyn-sukuna-flame/preview.jpg",
+      "entry": "wallpapers/anime-dyn-sukuna-flame/index.html",
+      "artwork": "wallpapers/anime-dyn-sukuna-flame/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-shinobu-butterfly",
+      "title": "帅气动漫 · 月夜蝶舞胡蝶忍",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 1920,
+      "height": 1080,
+      "resolution": "1920×1080",
+      "is4K": false,
+      "sizeBytes": 596198,
+      "preview": "wallpapers/anime-dyn-shinobu-butterfly/preview.jpg",
+      "entry": "wallpapers/anime-dyn-shinobu-butterfly/index.html",
+      "artwork": "wallpapers/anime-dyn-shinobu-butterfly/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-flame-fan",
+      "title": "帅气动漫 · 炽焰红扇舞姬",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 4348488,
+      "preview": "wallpapers/anime-dyn-flame-fan/preview.jpg",
+      "entry": "wallpapers/anime-dyn-flame-fan/index.html",
+      "artwork": "wallpapers/anime-dyn-flame-fan/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-crimson-samurai",
+      "title": "帅气动漫 · 绯红鸟居剑士",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 1237386,
+      "preview": "wallpapers/anime-dyn-crimson-samurai/preview.jpg",
+      "entry": "wallpapers/anime-dyn-crimson-samurai/index.html",
+      "artwork": "wallpapers/anime-dyn-crimson-samurai/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-cyber-neko",
+      "title": "帅气动漫 · 赛博青粉猫耳",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2177158,
+      "preview": "wallpapers/anime-dyn-cyber-neko/preview.jpg",
+      "entry": "wallpapers/anime-dyn-cyber-neko/index.html",
+      "artwork": "wallpapers/anime-dyn-cyber-neko/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-zenitsu-thunder",
+      "title": "帅气动漫 · 雷之呼吸善逸",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 4102641,
+      "preview": "wallpapers/anime-dyn-zenitsu-thunder/preview.jpg",
+      "entry": "wallpapers/anime-dyn-zenitsu-thunder/index.html",
+      "artwork": "wallpapers/anime-dyn-zenitsu-thunder/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-lightning-boy",
+      "title": "帅气动漫 · 雷霆觉醒少年",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2863124,
+      "preview": "wallpapers/anime-dyn-lightning-boy/preview.jpg",
+      "entry": "wallpapers/anime-dyn-lightning-boy/index.html",
+      "artwork": "wallpapers/anime-dyn-lightning-boy/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-dyn-snow-castle",
+      "title": "帅气动漫 · 风雪古堡剑客",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 1920,
+      "height": 1080,
+      "resolution": "1920×1080",
+      "is4K": false,
+      "sizeBytes": 1650850,
+      "preview": "wallpapers/anime-dyn-snow-castle/preview.jpg",
+      "entry": "wallpapers/anime-dyn-snow-castle/index.html",
+      "artwork": "wallpapers/anime-dyn-snow-castle/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "dyn-crimson-torii",
+      "title": "幽雾红枫 · 古寺鸟居",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 4921077,
+      "preview": "wallpapers/dyn-crimson-torii/preview.jpg",
+      "entry": "wallpapers/dyn-crimson-torii/index.html",
+      "artwork": "wallpapers/dyn-crimson-torii/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "dyn-snow-cabin",
+      "title": "暴雪木屋 · 暖灯冬夜",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 5710066,
+      "preview": "wallpapers/dyn-snow-cabin/preview.jpg",
+      "entry": "wallpapers/dyn-snow-cabin/index.html",
+      "artwork": "wallpapers/dyn-snow-cabin/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "dyn-tropical-sunset",
+      "title": "椰林日落 · 橘子海浪",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 5802475,
+      "preview": "wallpapers/dyn-tropical-sunset/preview.jpg",
+      "entry": "wallpapers/dyn-tropical-sunset/index.html",
+      "artwork": "wallpapers/dyn-tropical-sunset/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "dyn-lofi-cafe",
+      "title": "深夜咖啡馆 · Lo-Fi 治愈",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cyber-lofi",
+      "categoryLabel": "赛博 / 治愈",
+      "width": 1920,
+      "height": 1080,
+      "resolution": "1920×1080",
+      "is4K": false,
+      "sizeBytes": 2073841,
+      "preview": "wallpapers/dyn-lofi-cafe/preview.jpg",
+      "entry": "wallpapers/dyn-lofi-cafe/index.html",
+      "artwork": "wallpapers/dyn-lofi-cafe/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "dyn-cosmic-nebula",
+      "title": "深空星云 · 宇宙奇观",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "cyber-lofi",
+      "categoryLabel": "赛博 / 治愈",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 3065753,
+      "preview": "wallpapers/dyn-cosmic-nebula/preview.jpg",
+      "entry": "wallpapers/dyn-cosmic-nebula/index.html",
+      "artwork": "wallpapers/dyn-cosmic-nebula/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "dyn-fuji-maple",
+      "title": "红叶富士山 · 秋日湖光",
+      "type": "dynamic",
+      "isStatic": false,
+      "tech": "WebGL",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 5938807,
+      "preview": "wallpapers/dyn-fuji-maple/preview.jpg",
+      "entry": "wallpapers/dyn-fuji-maple/index.html",
+      "artwork": "wallpapers/dyn-fuji-maple/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork-data.js",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "鼠标互动",
+        "GPU 着色器",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-arctic-aurora",
+      "title": "北欧雪林 · 极光之夜",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 4432368,
+      "preview": "wallpapers/static-arctic-aurora/preview.jpg",
+      "entry": "wallpapers/static-arctic-aurora/index.html",
+      "artwork": "wallpapers/static-arctic-aurora/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-kyoto-bridge",
+      "title": "古风秋韵 · 红桥枫叶少女",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cyber-lofi",
+      "categoryLabel": "赛博 / 治愈",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2679522,
+      "preview": "wallpapers/static-kyoto-bridge/preview.jpg",
+      "entry": "wallpapers/static-kyoto-bridge/index.html",
+      "artwork": "wallpapers/static-kyoto-bridge/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-summer-desk",
+      "title": "可爱动漫 · 午后窗台书桌少女",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 1920,
+      "height": 1080,
+      "resolution": "1920×1080",
+      "is4K": false,
+      "sizeBytes": 828492,
+      "preview": "wallpapers/anime-static-summer-desk/preview.jpg",
+      "entry": "wallpapers/anime-static-summer-desk/index.html",
+      "artwork": "wallpapers/anime-static-summer-desk/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-pastel-magic",
+      "title": "可爱动漫 · 幻彩星海魔法少女",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 3122072,
+      "preview": "wallpapers/anime-static-pastel-magic/preview.jpg",
+      "entry": "wallpapers/anime-static-pastel-magic/index.html",
+      "artwork": "wallpapers/anime-static-pastel-magic/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-frieren-close",
+      "title": "可爱动漫 · 星光近景芙莉莲",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 1097147,
+      "preview": "wallpapers/anime-static-frieren-close/preview.jpg",
+      "entry": "wallpapers/anime-static-frieren-close/index.html",
+      "artwork": "wallpapers/anime-static-frieren-close/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-golden-belle",
+      "title": "可爱动漫 · 晨光金发美人",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 1307102,
+      "preview": "wallpapers/anime-static-golden-belle/preview.jpg",
+      "entry": "wallpapers/anime-static-golden-belle/index.html",
+      "artwork": "wallpapers/anime-static-golden-belle/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-ramen-corgi",
+      "title": "可爱动漫 · 暖灯拉面与柴犬",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 1920,
+      "height": 1080,
+      "resolution": "1920×1080",
+      "is4K": false,
+      "sizeBytes": 895657,
+      "preview": "wallpapers/anime-static-ramen-corgi/preview.jpg",
+      "entry": "wallpapers/anime-static-ramen-corgi/index.html",
+      "artwork": "wallpapers/anime-static-ramen-corgi/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-ocean-girl",
+      "title": "可爱动漫 · 湛蓝海底海龟少女",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 1130538,
+      "preview": "wallpapers/anime-static-ocean-girl/preview.jpg",
+      "entry": "wallpapers/anime-static-ocean-girl/index.html",
+      "artwork": "wallpapers/anime-static-ocean-girl/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-frieren-pearl",
+      "title": "可爱动漫 · 珍珠耳环芙莉莲",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 1920,
+      "height": 1080,
+      "resolution": "1920×1080",
+      "is4K": false,
+      "sizeBytes": 242790,
+      "preview": "wallpapers/anime-static-frieren-pearl/preview.jpg",
+      "entry": "wallpapers/anime-static-frieren-pearl/index.html",
+      "artwork": "wallpapers/anime-static-frieren-pearl/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-ganyu-clouds",
+      "title": "可爱动漫 · 祥云仙气甘雨",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 2560,
+      "height": 1440,
+      "resolution": "2560×1440",
+      "is4K": false,
+      "sizeBytes": 1526201,
+      "preview": "wallpapers/anime-static-ganyu-clouds/preview.jpg",
+      "entry": "wallpapers/anime-static-ganyu-clouds/index.html",
+      "artwork": "wallpapers/anime-static-ganyu-clouds/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-pink-neko",
+      "title": "可爱动漫 · 粉发猫耳元气少女",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 943179,
+      "preview": "wallpapers/anime-static-pink-neko/preview.jpg",
+      "entry": "wallpapers/anime-static-pink-neko/index.html",
+      "artwork": "wallpapers/anime-static-pink-neko/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-sparkle-mask",
+      "title": "可爱动漫 · 绯红狐面花火",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 2560,
+      "height": 1440,
+      "resolution": "2560×1440",
+      "is4K": false,
+      "sizeBytes": 1584042,
+      "preview": "wallpapers/anime-static-sparkle-mask/preview.jpg",
+      "entry": "wallpapers/anime-static-sparkle-mask/index.html",
+      "artwork": "wallpapers/anime-static-sparkle-mask/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-lotus-corgi",
+      "title": "可爱动漫 · 荷塘竹筏与柴犬",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 1920,
+      "height": 1080,
+      "resolution": "1920×1080",
+      "is4K": false,
+      "sizeBytes": 944601,
+      "preview": "wallpapers/anime-static-lotus-corgi/preview.jpg",
+      "entry": "wallpapers/anime-static-lotus-corgi/index.html",
+      "artwork": "wallpapers/anime-static-lotus-corgi/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-manga-neko",
+      "title": "可爱动漫 · 黑白漫画酷萌猫娘",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 2048,
+      "height": 1152,
+      "resolution": "2048×1152",
+      "is4K": false,
+      "sizeBytes": 1199462,
+      "preview": "wallpapers/anime-static-manga-neko/preview.jpg",
+      "entry": "wallpapers/anime-static-manga-neko/index.html",
+      "artwork": "wallpapers/anime-static-manga-neko/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-ghibli-forest",
+      "title": "吉卜力风 · 翡翠光影森林",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 3132128,
+      "preview": "wallpapers/static-ghibli-forest/preview.jpg",
+      "entry": "wallpapers/static-ghibli-forest/index.html",
+      "artwork": "wallpapers/static-ghibli-forest/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-star-threads",
+      "title": "唯美动漫 · 暗夜星丝蓝光",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 1230128,
+      "preview": "wallpapers/anime-static-star-threads/preview.jpg",
+      "entry": "wallpapers/anime-static-star-threads/index.html",
+      "artwork": "wallpapers/anime-static-star-threads/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-rose-assassin",
+      "title": "帅气动漫 · 暗红玫瑰冷艳御姐",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 1129467,
+      "preview": "wallpapers/anime-static-rose-assassin/preview.jpg",
+      "entry": "wallpapers/anime-static-rose-assassin/index.html",
+      "artwork": "wallpapers/anime-static-rose-assassin/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-wolf-valkyrie",
+      "title": "帅气动漫 · 暮色巨狼女武神",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 1088573,
+      "preview": "wallpapers/anime-static-wolf-valkyrie/preview.jpg",
+      "entry": "wallpapers/anime-static-wolf-valkyrie/index.html",
+      "artwork": "wallpapers/anime-static-wolf-valkyrie/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-seraph-ruins",
+      "title": "帅气动漫 · 末世白翼巨神剑客",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 6510811,
+      "preview": "wallpapers/anime-static-seraph-ruins/preview.jpg",
+      "entry": "wallpapers/anime-static-seraph-ruins/index.html",
+      "artwork": "wallpapers/anime-static-seraph-ruins/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-ink-mahoraga",
+      "title": "帅气动漫 · 水墨白翼魔虚罗",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2612565,
+      "preview": "wallpapers/anime-static-ink-mahoraga/preview.jpg",
+      "entry": "wallpapers/anime-static-ink-mahoraga/index.html",
+      "artwork": "wallpapers/anime-static-ink-mahoraga/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-peony-blades",
+      "title": "帅气动漫 · 浮世绘牡丹双刀",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 3156339,
+      "preview": "wallpapers/anime-static-peony-blades/preview.jpg",
+      "entry": "wallpapers/anime-static-peony-blades/index.html",
+      "artwork": "wallpapers/anime-static-peony-blades/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-moon-ronin",
+      "title": "帅气动漫 · 满月孤城水墨武士",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 1920,
+      "height": 1080,
+      "resolution": "1920×1080",
+      "is4K": false,
+      "sizeBytes": 331698,
+      "preview": "wallpapers/anime-static-moon-ronin/preview.jpg",
+      "entry": "wallpapers/anime-static-moon-ronin/index.html",
+      "artwork": "wallpapers/anime-static-moon-ronin/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-cool-shades",
+      "title": "帅气动漫 · 潮流墨镜紫发酷妹",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 983598,
+      "preview": "wallpapers/anime-static-cool-shades/preview.jpg",
+      "entry": "wallpapers/anime-static-cool-shades/index.html",
+      "artwork": "wallpapers/anime-static-cool-shades/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-crimson-parasol",
+      "title": "帅气动漫 · 绯红油纸伞回眸",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 657872,
+      "preview": "wallpapers/anime-static-crimson-parasol/preview.jpg",
+      "entry": "wallpapers/anime-static-crimson-parasol/index.html",
+      "artwork": "wallpapers/anime-static-crimson-parasol/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-crimson-dash",
+      "title": "帅气动漫 · 绯红疾风双人组",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 1396279,
+      "preview": "wallpapers/anime-static-crimson-dash/preview.jpg",
+      "entry": "wallpapers/anime-static-crimson-dash/index.html",
+      "artwork": "wallpapers/anime-static-crimson-dash/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-oni-katana",
+      "title": "帅气动漫 · 绯红鬼面拔刀少女",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2358032,
+      "preview": "wallpapers/anime-static-oni-katana/preview.jpg",
+      "entry": "wallpapers/anime-static-oni-katana/index.html",
+      "artwork": "wallpapers/anime-static-oni-katana/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-golden-blade",
+      "title": "帅气动漫 · 黄金利刃狂气剑士",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cool-anime",
+      "categoryLabel": "帅气动漫",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 3384743,
+      "preview": "wallpapers/anime-static-golden-blade/preview.jpg",
+      "entry": "wallpapers/anime-static-golden-blade/index.html",
+      "artwork": "wallpapers/anime-static-golden-blade/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-seaside-station",
+      "title": "新海诚风 · 海边晚霞站台",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 1425181,
+      "preview": "wallpapers/static-seaside-station/preview.jpg",
+      "entry": "wallpapers/static-seaside-station/index.html",
+      "artwork": "wallpapers/static-seaside-station/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-summer-dorm",
+      "title": "日系夏日 · 午后窗光房间",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cyber-lofi",
+      "categoryLabel": "赛博 / 治愈",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 1779657,
+      "preview": "wallpapers/static-summer-dorm/preview.jpg",
+      "entry": "wallpapers/static-summer-dorm/index.html",
+      "artwork": "wallpapers/static-summer-dorm/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-fuji-night",
+      "title": "日系夜色 · 雪顶富士山",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2165199,
+      "preview": "wallpapers/static-fuji-night/preview.jpg",
+      "entry": "wallpapers/static-fuji-night/index.html",
+      "artwork": "wallpapers/static-fuji-night/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-misty-redwoods",
+      "title": "晨雾秘境 · 参天红杉林",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2991689,
+      "preview": "wallpapers/static-misty-redwoods/preview.jpg",
+      "entry": "wallpapers/static-misty-redwoods/index.html",
+      "artwork": "wallpapers/static-misty-redwoods/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-dark-astronaut",
+      "title": "暗黑美学 · 星尘水母宇航员",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "minimal",
+      "categoryLabel": "极简艺术",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 1117323,
+      "preview": "wallpapers/static-dark-astronaut/preview.jpg",
+      "entry": "wallpapers/static-dark-astronaut/index.html",
+      "artwork": "wallpapers/static-dark-astronaut/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-cyber-megacity",
+      "title": "未来巨城 · 赛博雨雾都市",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cyber-lofi",
+      "categoryLabel": "赛博 / 治愈",
+      "width": 3000,
+      "height": 1688,
+      "resolution": "3000×1688",
+      "is4K": false,
+      "sizeBytes": 1557510,
+      "preview": "wallpapers/static-cyber-megacity/preview.jpg",
+      "entry": "wallpapers/static-cyber-megacity/index.html",
+      "artwork": "wallpapers/static-cyber-megacity/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-emerald-aurora",
+      "title": "极光山谷 · 翠绿幻境",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 1043155,
+      "preview": "wallpapers/static-emerald-aurora/preview.jpg",
+      "entry": "wallpapers/static-emerald-aurora/index.html",
+      "artwork": "wallpapers/static-emerald-aurora/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-minimal-eclipse",
+      "title": "极简暗夜 · 孤峰落日",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "minimal",
+      "categoryLabel": "极简艺术",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 316890,
+      "preview": "wallpapers/static-minimal-eclipse/preview.jpg",
+      "entry": "wallpapers/static-minimal-eclipse/index.html",
+      "artwork": "wallpapers/static-minimal-eclipse/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-sunset-bench",
+      "title": "极简落日 · 巨日长椅剪影",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "minimal",
+      "categoryLabel": "极简艺术",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 719850,
+      "preview": "wallpapers/static-sunset-bench/preview.jpg",
+      "entry": "wallpapers/static-sunset-bench/index.html",
+      "artwork": "wallpapers/static-sunset-bench/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-monochrome-fuji",
+      "title": "极简黑白 · 富士山",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 855518,
+      "preview": "wallpapers/static-monochrome-fuji/preview.jpg",
+      "entry": "wallpapers/static-monochrome-fuji/index.html",
+      "artwork": "wallpapers/static-monochrome-fuji/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-twilight-cats",
+      "title": "治愈剪影 · 暮色双猫",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cyber-lofi",
+      "categoryLabel": "赛博 / 治愈",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2136355,
+      "preview": "wallpapers/static-twilight-cats/preview.jpg",
+      "entry": "wallpapers/static-twilight-cats/index.html",
+      "artwork": "wallpapers/static-twilight-cats/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-catgirl-sofa",
+      "title": "治愈动漫 · 窗边黑猫与少女",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cyber-lofi",
+      "categoryLabel": "赛博 / 治愈",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2314712,
+      "preview": "wallpapers/static-catgirl-sofa/preview.jpg",
+      "entry": "wallpapers/static-catgirl-sofa/index.html",
+      "artwork": "wallpapers/static-catgirl-sofa/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-autumn-lakehouse",
+      "title": "秋日湖畔 · 金色木屋",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 3802773,
+      "preview": "wallpapers/static-autumn-lakehouse/preview.jpg",
+      "entry": "wallpapers/static-autumn-lakehouse/index.html",
+      "artwork": "wallpapers/static-autumn-lakehouse/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-crimson-clouds",
+      "title": "绯红晚霞 · 海岸风车云海",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 2615000,
+      "preview": "wallpapers/static-crimson-clouds/preview.jpg",
+      "entry": "wallpapers/static-crimson-clouds/index.html",
+      "artwork": "wallpapers/static-crimson-clouds/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-synthwave-retro",
+      "title": "蒸汽波 · 落日复古跑车",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cyber-lofi",
+      "categoryLabel": "赛博 / 治愈",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 3461845,
+      "preview": "wallpapers/static-synthwave-retro/preview.jpg",
+      "entry": "wallpapers/static-synthwave-retro/index.html",
+      "artwork": "wallpapers/static-synthwave-retro/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-neon-alley-car",
+      "title": "赛博雨夜 · 霓虹暗巷超跑",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cyber-lofi",
+      "categoryLabel": "赛博 / 治愈",
+      "width": 2560,
+      "height": 1440,
+      "resolution": "2560×1440",
+      "is4K": false,
+      "sizeBytes": 1184241,
+      "preview": "wallpapers/static-neon-alley-car/preview.jpg",
+      "entry": "wallpapers/static-neon-alley-car/index.html",
+      "artwork": "wallpapers/static-neon-alley-car/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "anime-static-street-frieren",
+      "title": "酷萌动漫 · 街头墨镜芙莉莲",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "cute-anime",
+      "categoryLabel": "可爱动漫",
+      "width": 1920,
+      "height": 1080,
+      "resolution": "1920×1080",
+      "is4K": false,
+      "sizeBytes": 1065007,
+      "preview": "wallpapers/anime-static-street-frieren/preview.jpg",
+      "entry": "wallpapers/anime-static-street-frieren/index.html",
+      "artwork": "wallpapers/anime-static-street-frieren/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    },
+    {
+      "slug": "static-alpine-valley",
+      "title": "阿尔卑斯 · 翠绿雪峰山谷",
+      "type": "static",
+      "isStatic": true,
+      "tech": "静态 4K",
+      "category": "nature",
+      "categoryLabel": "自然风景",
+      "width": 3840,
+      "height": 2160,
+      "resolution": "3840×2160",
+      "is4K": true,
+      "sizeBytes": 4520042,
+      "preview": "wallpapers/static-alpine-valley/preview.jpg",
+      "entry": "wallpapers/static-alpine-valley/index.html",
+      "artwork": "wallpapers/static-alpine-valley/assets/artwork.jpg",
+      "files": [
+        "index.html",
+        "preview.jpg",
+        "assets/artwork.jpg"
+      ],
+      "features": [
+        "0% CPU 省电",
+        "原生 4K",
+        "可选时钟"
+      ],
+      "featuredRank": 999
+    }
+  ]
+}
