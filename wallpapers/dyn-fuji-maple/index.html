@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>红叶富士山 · 秋日湖光</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #080b12;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", sans-serif;
+    }
+
+    #gl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      background: #080b12 url('./assets/artwork.jpg') center / cover no-repeat;
+    }
+
+    #fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      pointer-events: none;
+    }
+
+    #clock-hud {
+      position: fixed;
+      left: 44px;
+      bottom: 38px;
+      pointer-events: none;
+      color: rgba(255, 251, 246, 0.95);
+      text-shadow:
+        0 2px 22px rgba(42, 18, 12, 0.42),
+        0 1px 4px rgba(42, 18, 12, 0.28);
+      transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    #clock-hud.hidden {
+      display: none;
+      opacity: 0;
+      transform: translateY(6px);
+    }
+
+    #clock-time {
+      font-size: clamp(44px, 4.4vw, 68px);
+      font-weight: 200;
+      letter-spacing: -0.025em;
+      line-height: 1.02;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #clock-date {
+      margin-top: 6px;
+      padding-left: 3px;
+      font-size: clamp(12px, 1.0vw, 14px);
+      font-weight: 400;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(255, 232, 214, 0.88);
+      -webkit-font-smoothing: antialiased;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <canvas id="fx-canvas"></canvas>
+
+  <div id="clock-hud" class="hidden" aria-hidden="true">
+    <div id="clock-time">--:--</div>
+    <div id="clock-date">---</div>
+  </div>
+
+  <script src="./assets/artwork-data.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const CONFIG = {
+        showHUD: false,
+        targetFPS: 60,
+        maxDPR: 2.0,
+        zoomSafety: 1.028,
+        casSharpness: 0.34,
+        imgWidth: 3840,
+        imgHeight: 2160,
+        parallaxDamping: 5.0,
+        rippleCooldown: 0.26,
+        rippleMinMove: 0.022,
+        leafCount: 38,
+        glintCount: 42,
+      };
+
+      const glCanvas = document.getElementById('gl-canvas');
+      const fxCanvas = document.getElementById('fx-canvas');
+      const fxCtx = fxCanvas.getContext('2d', { alpha: true });
+      const hudEl = document.getElementById('clock-hud');
+      const timeEl = document.getElementById('clock-time');
+      const dateEl = document.getElementById('clock-date');
+
+      // -----------------------------------------------------------------------
+      // Minimalist Corner Clock HUD
+      // -----------------------------------------------------------------------
+      const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      let lastMinuteKey = '';
+
+      function syncHudVisibility() {
+        hudEl.classList.toggle('hidden', !CONFIG.showHUD);
+      }
+      syncHudVisibility();
+
+      function updateClock(force) {
+        if (!CONFIG.showHUD && !force) return;
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const key = hh + ':' + mm + ':' + now.getDate();
+        if (!force && key === lastMinuteKey) return;
+        lastMinuteKey = key;
+        timeEl.textContent = hh + ':' + mm;
+        dateEl.textContent = WEEKDAYS[now.getDay()] + ' \u00b7 ' + MONTHS[now.getMonth()] + ' ' + now.getDate();
+      }
+      updateClock();
+      setInterval(updateClock, 1000);
+
+      window.__wallpaperSetShowClock = (show) => {
+        CONFIG.showHUD = Boolean(show);
+        syncHudVisibility();
+        if (CONFIG.showHUD) updateClock(true);
+      };
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'h' || e.key === 'H') {
+          window.__wallpaperSetShowClock(!CONFIG.showHUD);
+        }
+      });
+
+      // -----------------------------------------------------------------------
+      // Calibrated Lake Kawaguchiko & Maple Canopy Geometry (mirrors GLSL 1:1)
+      // -----------------------------------------------------------------------
+      let viewW = window.innerWidth || 1920;
+      let viewH = window.innerHeight || 1080;
+      let dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+
+      const SHORELINE_Y = 0.722;
+
+      function smoothstep(edge0, edge1, x) {
+        const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3 - 2 * t);
+      }
+
+      function screenToImageUv(nx, ny) {
+        const screenAspect = viewW / Math.max(viewH, 1);
+        const imgAspect = CONFIG.imgWidth / CONFIG.imgHeight;
+        let cx = nx - 0.5;
+        let cy = ny - 0.5;
+        if (screenAspect > imgAspect) {
+          cy *= imgAspect / screenAspect;
+        } else {
+          cx *= screenAspect / imgAspect;
+        }
+        cx /= CONFIG.zoomSafety;
+        cy /= CONFIG.zoomSafety;
+        return { x: cx + 0.5, y: cy + 0.5 };
+      }
+
+      function imageToScreenPx(ix, iy) {
+        const screenAspect = viewW / Math.max(viewH, 1);
+        const imgAspect = CONFIG.imgWidth / CONFIG.imgHeight;
+        let cx = (ix - 0.5) * CONFIG.zoomSafety;
+        let cy = (iy - 0.5) * CONFIG.zoomSafety;
+        if (screenAspect > imgAspect) {
+          cy *= screenAspect / imgAspect;
+        } else {
+          cx *= imgAspect / screenAspect;
+        }
+        return { x: (cx + 0.5) * viewW, y: (cy + 0.5) * viewH };
+      }
+
+      // -----------------------------------------------------------------------
+      // WebGL Setup: Swaying Foreground Red Maples + Lake Kawaguchiko Ripples
+      // -----------------------------------------------------------------------
+      const gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        preserveDrawingBuffer: true,
+        powerPreference: 'default',
+      });
+
+      let glReady = false;
+      let contextLost = false;
+      let program = null;
+      let texture = null;
+      let uniforms = null;
+
+      glCanvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        contextLost = true;
+      }, false);
+
+      glCanvas.addEventListener('webglcontextrestored', () => {
+        contextLost = false;
+        initWebGL();
+      }, false);
+
+      const VERT_SRC = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      const FRAG_SRC = `
+        precision highp float;
+
+        uniform sampler2D u_tex;
+        uniform vec2 u_resolution;
+        uniform vec2 u_imgSize;
+        uniform float u_time;
+        uniform vec2 u_mouse;
+        uniform float u_breeze;
+        uniform vec4 u_ripples[4];
+        uniform float u_zoomSafety;
+        uniform float u_sharpness;
+
+        varying vec2 v_uv;
+
+        float hash12(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }
+
+        float valueNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          float a = hash12(i);
+          float b = hash12(i + vec2(1.0, 0.0));
+          float c = hash12(i + vec2(0.0, 1.0));
+          float d = hash12(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+        }
+
+        float ellipseMask(vec2 p, vec2 c, vec2 r, float inner, float outer) {
+          float d = length((p - c) / r);
+          return 1.0 - smoothstep(inner, outer, d);
+        }
+
+        vec2 toCoverUv(vec2 screenUv) {
+          float screenAspect = u_resolution.x / max(u_resolution.y, 1.0);
+          float imgAspect = u_imgSize.x / max(u_imgSize.y, 1.0);
+          vec2 centered = screenUv - 0.5;
+          if (screenAspect > imgAspect) {
+            centered.y *= imgAspect / screenAspect;
+          } else {
+            centered.x *= screenAspect / imgAspect;
+          }
+          centered /= u_zoomSafety;
+          return centered + 0.5;
+        }
+
+        vec3 sampleCrisp(vec2 uv, float amount) {
+          vec2 texel = 1.0 / u_imgSize;
+          vec3 c = texture2D(u_tex, uv).rgb;
+          if (amount <= 0.001) return c;
+
+          vec3 n = texture2D(u_tex, uv + vec2(0.0, -texel.y)).rgb;
+          vec3 s = texture2D(u_tex, uv + vec2(0.0,  texel.y)).rgb;
+          vec3 e = texture2D(u_tex, uv + vec2( texel.x, 0.0)).rgb;
+          vec3 w = texture2D(u_tex, uv + vec2(-texel.x, 0.0)).rgb;
+
+          vec3 minRGB = min(c, min(min(n, s), min(e, w)));
+          vec3 maxRGB = max(c, max(max(n, s), max(e, w)));
+
+          vec3 amp = clamp(min(minRGB, 1.0 - maxRGB) / max(maxRGB, vec3(0.0001)), 0.0, 1.0);
+          amp = sqrt(amp);
+
+          vec3 peakWeight = -1.0 / mix(8.0, 5.0, clamp(amount, 0.0, 1.0));
+          vec3 weight = amp * peakWeight;
+          vec3 sharpened = (c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
+          return clamp(mix(c, sharpened, clamp(amount * 1.45, 0.0, 1.0)), 0.0, 1.0);
+        }
+
+        float lakeWaveZ(float x, float perspZ, float t) {
+          float xSpread = x * (2.8 + perspZ * 0.20);
+          float w1 = sin(perspZ * 8.5 - t * 1.02 + xSpread * 1.4 + sin(x * 11.0 + t * 0.30) * 1.15);
+          float w2 = sin(perspZ * 17.0 + t * 0.74 - xSpread * 1.9 + valueNoise(vec2(x * 8.0 + t * 0.08, perspZ * 1.2)) * 2.6);
+          float w3 = (valueNoise(vec2(x * 19.0 + t * 0.11, perspZ * 2.4 - t * 0.22)) - 0.5) * 2.0;
+          return w1 * 0.48 + w2 * 0.30 + w3 * 0.22;
+        }
+
+        void main() {
+          vec2 baseUv = toCoverUv(v_uv);
+          float shoreY = 0.722;
+
+          // Foreground crimson maple canopy framing top & left (calibrated to artwork)
+          float topCanopy = 1.0 - smoothstep(0.18, 0.34, baseUv.y);
+          float leftBranch = ellipseMask(baseUv, vec2(0.14, 0.34), vec2(0.24, 0.39), 0.42, 1.08);
+          float lowLeftTip = ellipseMask(baseUv, vec2(0.16, 0.62), vec2(0.14, 0.15), 0.35, 1.05);
+          float topRightHang = ellipseMask(baseUv, vec2(0.88, 0.14), vec2(0.22, 0.18), 0.42, 1.08);
+          float mapleZone = clamp(max(max(topCanopy, leftBranch), max(lowLeftTip, topRightHang)), 0.0, 1.0);
+
+          // Strict Fuji protection so the snow peak remains 100% locked and sharp
+          float fujiProtect = ellipseMask(baseUv, vec2(0.568, 0.525), vec2(0.245, 0.175), 0.55, 1.08);
+          float mapleMask = mapleZone * (1.0 - fujiProtect);
+
+          // 2.5D depth map (sky -> Fuji -> lake -> closest foreground red maple leaves)
+          float isLakeBase = smoothstep(shoreY - 0.005, shoreY + 0.008, baseUv.y);
+          float fujiProfile = smoothstep(0.38, 0.66, baseUv.y) * (1.0 - isLakeBase);
+          float landDepth = mix(0.14, 0.40, fujiProfile);
+          float lakeDistBase = max(0.0, baseUv.y - shoreY);
+          float lakeDepth = 0.46 + 0.44 * pow(clamp(lakeDistBase / 0.28, 0.0, 1.0), 0.80);
+          float depth = mix(landDepth, lakeDepth, isLakeBase);
+          depth = mix(depth, 0.96, mapleMask);
+
+          vec2 parallaxShift = u_mouse * vec2(0.0105, 0.0060) * (depth - 0.40);
+          vec2 uv = baseUv + parallaxShift;
+
+          // Organic autumn wind sway on foreground crimson maple branches
+          float t = u_time;
+          float tipFactor = smoothstep(0.02, 0.36, uv.y) * 0.55 + smoothstep(0.02, 0.32, uv.x) * 0.45;
+          float mWave1 = sin(t * 1.24 + uv.x * 5.8 + uv.y * 4.4);
+          float mWave2 = sin(t * 2.18 - uv.x * 10.5 + 1.3);
+          vec2 mapleSway = vec2(
+            mWave1 * 0.0026 + mWave2 * 0.0009,
+            cos(t * 1.42 + uv.x * 5.2) * 0.0017
+          ) * mapleMask * (0.45 + 0.55 * tipFactor) * u_breeze;
+
+          // Gentle Lake Kawaguchiko ripples below shoreline (avoiding low hanging left maple leaf tip)
+          float waterDist = uv.y - shoreY;
+          float waterMask = smoothstep(0.0, 0.012, waterDist) * (1.0 - lowLeftTip * 0.78);
+
+          vec2 sampleUv = uv - mapleSway;
+          float waveSlopeY = 0.0;
+          float rippleCrest = 0.0;
+
+          if (waterMask > 0.0001) {
+            float fgFactor = mix(0.25, 1.0, smoothstep(0.0, 0.26, waterDist));
+            float perspZ = 1.0 / (waterDist + 0.040);
+            float epsZ = 0.058;
+            float epsX = 0.004;
+
+            float hC = lakeWaveZ(uv.x, perspZ, t);
+            float hZ = lakeWaveZ(uv.x, perspZ + epsZ, t);
+            float hX = lakeWaveZ(uv.x + epsX, perspZ, t);
+
+            float dhdz = clamp((hZ - hC) / epsZ, -18.0, 18.0) / 18.0;
+            float dhdx = clamp((hX - hC) / (epsX * 26.0), -1.0, 1.0);
+
+            float ampY = 0.0024 * waterMask * fgFactor;
+            float ampX = 0.00095 * waterMask * fgFactor;
+            vec2 ambientDisp = vec2(
+              (dhdx * 0.55 + hC * 0.45) * ampX,
+              (-dhdz * 0.55 + hC * 0.65) * ampY
+            );
+
+            vec2 interactiveDisp = vec2(0.0);
+            float aspectFlat = mix(4.3, 2.4, smoothstep(0.0, 0.28, waterDist));
+            for (int i = 0; i < 4; i++) {
+              vec4 rp = u_ripples[i];
+              float strength = rp.w;
+              if (strength > 0.001) {
+                float age = t - rp.z;
+                if (age > 0.0 && age < 5.0) {
+                  vec2 d = uv - rp.xy;
+                  vec2 scaled = vec2(d.x, d.y * aspectFlat);
+                  float dist = length(scaled);
+
+                  float radius = age * 0.135;
+                  float band = dist - radius;
+                  float envelope = exp(-band * band * 210.0) * exp(-age * 0.75) * exp(-dist * 2.2);
+                  float fadeIn = smoothstep(0.0, 0.14, age);
+                  float wave = sin(band * 72.0);
+                  float crest = cos(band * 72.0);
+
+                  vec2 dir = scaled / max(dist, 0.0008);
+                  float mag = strength * fadeIn * envelope * waterMask * fgFactor;
+
+                  interactiveDisp += vec2(dir.x * 0.0045, dir.y * 0.0085) * wave * mag;
+                  rippleCrest += max(0.0, crest) * mag;
+                }
+              }
+            }
+
+            sampleUv = uv + ambientDisp + interactiveDisp;
+            sampleUv.y = max(shoreY + 0.0018, sampleUv.y);
+            waveSlopeY = clamp(-dhdz * waterMask * fgFactor, -1.0, 1.0);
+          }
+
+          sampleUv = clamp(sampleUv, vec2(0.001), vec2(0.999));
+
+          float sharpAmt = mix(u_sharpness, u_sharpness * 0.65, waterMask);
+          vec3 col = sampleCrisp(sampleUv, sharpAmt);
+
+          // Warm backlit autumn sun glow filtering through crimson maple leaves
+          float redChroma = clamp((col.r - col.b * 0.78) * 1.4, 0.0, 1.0);
+          float leafPulse = 0.55 + 0.45 * sin(t * 0.72 + uv.x * 2.6);
+          col += vec3(1.00, 0.42, 0.14) * mapleMask * redChroma * (0.048 * leafPulse);
+
+          // Soft sunlit autumn sheen on Lake Kawaguchiko wave crests
+          if (waterMask > 0.0001) {
+            float fgShimmer = mix(0.28, 1.0, smoothstep(0.0, 0.25, waterDist));
+            float crestSpec = pow(max(0.0, waveSlopeY), 2.8) * 0.048 * waterMask * fgShimmer;
+            float rippleSpec = rippleCrest * 0.085 * waterMask;
+            col += vec3(1.00, 0.94, 0.86) * (crestSpec + rippleSpec);
+          }
+
+          // Subtle cinematic micro-vignette
+          vec2 vig = (v_uv - 0.5) * vec2(1.05, 1.02);
+          float vigMask = 1.0 - smoothstep(0.50, 1.02, dot(vig, vig)) * 0.09;
+          col *= vigMask;
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `;
+
+      function compileShader(type, source) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, source);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          console.error('Shader compile error:', gl.getShaderInfoLog(sh));
+          gl.deleteShader(sh);
+          return null;
+        }
+        return sh;
+      }
+
+      function initWebGL() {
+        if (!gl) return;
+        const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+        const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+        if (!vs || !fs) return;
+
+        program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          console.error('Program link error:', gl.getProgramInfoLog(program));
+          return;
+        }
+        gl.useProgram(program);
+
+        const posBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+          gl.STATIC_DRAW
+        );
+        const posLoc = gl.getAttribLocation(program, 'a_pos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        uniforms = {
+          u_tex: gl.getUniformLocation(program, 'u_tex'),
+          u_resolution: gl.getUniformLocation(program, 'u_resolution'),
+          u_imgSize: gl.getUniformLocation(program, 'u_imgSize'),
+          u_time: gl.getUniformLocation(program, 'u_time'),
+          u_mouse: gl.getUniformLocation(program, 'u_mouse'),
+          u_breeze: gl.getUniformLocation(program, 'u_breeze'),
+          u_ripples: gl.getUniformLocation(program, 'u_ripples'),
+          u_zoomSafety: gl.getUniformLocation(program, 'u_zoomSafety'),
+          u_sharpness: gl.getUniformLocation(program, 'u_sharpness'),
+        };
+
+        texture = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+        gl.texImage2D(
+          gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+          new Uint8Array([36, 20, 16, 255])
+        );
+
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          if (contextLost) return;
+          CONFIG.imgWidth = img.naturalWidth || 3840;
+          CONFIG.imgHeight = img.naturalHeight || 2160;
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          glReady = true;
+        };
+        img.onerror = () => {
+          if (img.src !== './assets/artwork.jpg') img.src = './assets/artwork.jpg';
+        };
+        img.src = window.WALLPAPER_ARTWORK_DATA_URL || './assets/artwork.jpg';
+      }
+
+      // -----------------------------------------------------------------------
+      // Interactive Mouse + Breeze + Lake Ripple Ring Buffer
+      // -----------------------------------------------------------------------
+      const mouse = { tx: 0, ty: 0, x: 0, y: 0, nx: 0.5, ny: 0.5, prevNx: 0.5, prevNy: 0.5, vx: 0, vy: 0 };
+      let breezeBoost = 0;
+
+      const ripples = [
+        { x: -10, y: -10, t: -100, s: 0 },
+        { x: -10, y: -10, t: -100, s: 0 },
+        { x: -10, y: -10, t: -100, s: 0 },
+        { x: -10, y: -10, t: -100, s: 0 },
+      ];
+      const rippleUniformArray = new Float32Array(16);
+      let rippleCursor = 0;
+      let lastRippleSpawnTime = -10;
+      let lastRippleUv = { x: -1, y: -1 };
+      let elapsed = 0;
+
+      function spawnLakeRipple(imgX, imgY, strength) {
+        if (imgY <= SHORELINE_Y + 0.012 || imgY >= 0.995 || imgX <= 0.005 || imgX >= 0.995) {
+          return false;
+        }
+        ripples[rippleCursor] = {
+          x: imgX,
+          y: imgY,
+          t: elapsed,
+          s: Math.max(0.25, Math.min(1.0, strength)),
+        };
+        rippleCursor = (rippleCursor + 1) % 4;
+        lastRippleSpawnTime = elapsed;
+        lastRippleUv.x = imgX;
+        lastRippleUv.y = imgY;
+        return true;
+      }
+
+      function handleNormalizedPointer(nx, ny, forceRipple) {
+        const cx = Math.max(0, Math.min(1, Number(nx)));
+        const cy = Math.max(0, Math.min(1, Number(ny)));
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+        mouse.nx = cx;
+        mouse.ny = cy;
+        mouse.tx = (cx - 0.5) * 2.0;
+        mouse.ty = (cy - 0.5) * 2.0;
+
+        const imgUv = screenToImageUv(cx, cy);
+        const dist = Math.hypot(imgUv.x - lastRippleUv.x, imgUv.y - lastRippleUv.y);
+        if (forceRipple) {
+          spawnLakeRipple(imgUv.x, imgUv.y, 0.90);
+        } else if (dist >= CONFIG.rippleMinMove && (elapsed - lastRippleSpawnTime) >= CONFIG.rippleCooldown) {
+          spawnLakeRipple(imgUv.x, imgUv.y, Math.max(0.42, Math.min(0.84, dist * 4.8)));
+        }
+      }
+
+      window.__wallpaperMouseMove = (nx, ny) => {
+        handleNormalizedPointer(nx, ny, false);
+      };
+
+      window.addEventListener('mousemove', (e) => {
+        handleNormalizedPointer(
+          e.clientX / Math.max(viewW, 1),
+          e.clientY / Math.max(viewH, 1),
+          false
+        );
+      }, { passive: true });
+
+      window.addEventListener('mousedown', (e) => {
+        handleNormalizedPointer(
+          e.clientX / Math.max(viewW, 1),
+          e.clientY / Math.max(viewH, 1),
+          true
+        );
+      }, { passive: true });
+
+      // -----------------------------------------------------------------------
+      // 2D FX: 3D Tumbling Japanese Maple Leaves + Subtle Lake Glints
+      // -----------------------------------------------------------------------
+      const LEAF_PALETTES = [
+        { hi: '#ff5d2e', mid: '#d92f12', dark: '#8d1609' },
+        { hi: '#ff7b29', mid: '#e04410', dark: '#982308' },
+        { hi: '#ef3a1d', mid: '#b81a0c', dark: '#700c06' },
+        { hi: '#ff9632', mid: '#d65314', dark: '#8e2c0a' },
+      ];
+
+      const leaves = [];
+      const lakeGlints = [];
+
+      function createMapleLeaf(initialSpread) {
+        const depth = 0.24 + Math.random() * 0.76;
+        const speedScale = 0.55 + depth * 0.72;
+        let x, y;
+        if (initialSpread) {
+          x = Math.random() * 1.16 - 0.08;
+          y = Math.random() * 1.08 - 0.04;
+        } else if (Math.random() < 0.65) {
+          x = -0.10 + Math.random() * 1.05;
+          y = -0.05 - Math.random() * 0.12;
+        } else {
+          x = -0.06 - Math.random() * 0.08;
+          y = Math.random() * 0.68;
+        }
+        return {
+          x,
+          y,
+          vx: (0.032 + Math.random() * 0.032) * speedScale,
+          vy: (0.026 + Math.random() * 0.028) * speedScale,
+          swirlVx: 0,
+          swirlVy: 0,
+          depth,
+          size: (7.5 + depth * 11.5) * (0.82 + Math.random() * 0.36),
+          rotZ: Math.random() * Math.PI * 2,
+          vRotZ: (Math.random() - 0.5) * 1.55,
+          flipX: Math.random() * Math.PI * 2,
+          vFlipX: (0.85 + Math.random() * 1.45) * (Math.random() < 0.5 ? 1 : -1),
+          flipY: Math.random() * Math.PI * 2,
+          vFlipY: (0.55 + Math.random() * 1.15) * (Math.random() < 0.5 ? 1 : -1),
+          flutterPhase: Math.random() * Math.PI * 2,
+          flutterFreq: 1.0 + Math.random() * 1.25,
+          alpha: 0.56 + depth * 0.38,
+          palette: LEAF_PALETTES[Math.floor(Math.random() * LEAF_PALETTES.length)],
+        };
+      }
+
+      // Authentic 5-lobed Japanese momiji maple leaf silhouette
+      function drawMapleLeaf(ctx, lf, px, py, scaleRef) {
+        const cosX = Math.cos(lf.flipX);
+        const cosY = Math.cos(lf.flipY);
+        const sx = Math.abs(cosX) < 0.16 ? (cosX < 0 ? -0.16 : 0.16) : cosX;
+        const sy = Math.abs(cosY) < 0.18 ? (cosY < 0 ? -0.18 : 0.18) : cosY;
+        const s = lf.size * scaleRef;
+        const sunCatch = 0.5 + 0.5 * Math.sin(lf.flipX + lf.flipY * 0.8);
+
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(lf.rotZ);
+        ctx.scale(sx, sy);
+
+        const grad = ctx.createLinearGradient(0, -s, 0, s * 0.8);
+        grad.addColorStop(0.0, lf.palette.hi);
+        grad.addColorStop(0.55, lf.palette.mid);
+        grad.addColorStop(1.0, lf.palette.dark);
+
+        ctx.globalAlpha = lf.alpha * (0.78 + 0.22 * sunCatch);
+        ctx.fillStyle = grad;
+
+        // 5-pointed palmate momiji star contour
+        ctx.beginPath();
+        ctx.moveTo(0, s * 0.42);
+        // Bottom-right lobe
+        ctx.lineTo(s * 0.56, s * 0.56);
+        ctx.lineTo(s * 0.34, s * 0.16);
+        // Mid-right lobe
+        ctx.lineTo(s * 0.94, -s * 0.06);
+        ctx.lineTo(s * 0.42, -s * 0.24);
+        // Center apex lobe
+        ctx.lineTo(0, -s * 1.05);
+        ctx.lineTo(-s * 0.42, -s * 0.24);
+        // Mid-left lobe
+        ctx.lineTo(-s * 0.94, -s * 0.06);
+        ctx.lineTo(-s * 0.34, s * 0.16);
+        // Bottom-left lobe
+        ctx.lineTo(-s * 0.56, s * 0.56);
+        ctx.closePath();
+        ctx.fill();
+
+        // Delicate maple stem
+        ctx.strokeStyle = lf.palette.dark;
+        ctx.lineWidth = Math.max(0.7, s * 0.065);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, s * 0.36);
+        ctx.lineTo(0, s * 0.88);
+        ctx.stroke();
+
+        // Subtle sunlit rim highlight
+        if (sunCatch > 0.58) {
+          ctx.strokeStyle = `rgba(255, 224, 175, ${((sunCatch - 0.58) * 0.72).toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.55, s * 0.045);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      function initAtmosphere() {
+        leaves.length = 0;
+        for (let i = 0; i < CONFIG.leafCount; i++) {
+          leaves.push(createMapleLeaf(true));
+        }
+        leaves.sort((a, b) => a.depth - b.depth);
+
+        lakeGlints.length = 0;
+        for (let i = 0; i < CONFIG.glintCount; i++) {
+          const ix = 0.05 + Math.random() * 0.90;
+          const iy = SHORELINE_Y + 0.018 + Math.pow(Math.random(), 1.15) * (0.96 - SHORELINE_Y);
+          lakeGlints.push({
+            ix,
+            iy,
+            phase: Math.random() * Math.PI * 2,
+            speed: 0.95 + Math.random() * 1.65,
+            size: 0.8 + Math.random() * 1.4,
+            peakAlpha: 0.16 + Math.random() * 0.30,
+          });
+        }
+      }
+
+      function renderAtmosphere(dt) {
+        if (!fxCtx) return;
+        fxCtx.clearRect(0, 0, viewW, viewH);
+        const scaleRef = Math.min(viewW, viewH) / 1080;
+
+        // 1. Subtle Sunlit Lake Kawaguchiko Micro-Glints
+        fxCtx.save();
+        fxCtx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < lakeGlints.length; i++) {
+          const g = lakeGlints[i];
+          const sparkle = Math.pow(Math.max(0, Math.sin(elapsed * g.speed + g.phase)), 6.0);
+          if (sparkle < 0.03) continue;
+
+          const waterDist = Math.max(0, g.iy - SHORELINE_Y);
+          const lakeDepth = 0.46 + 0.44 * Math.pow(Math.min(1, waterDist / 0.28), 0.80);
+          const pxShift = lakeDepth - 0.40;
+          const p = imageToScreenPx(
+            g.ix - mouse.x * 0.0105 * pxShift,
+            g.iy - mouse.y * 0.0060 * pxShift
+          );
+
+          const alpha = g.peakAlpha * sparkle;
+          const r = g.size * (0.60 + 0.90 * smoothstep(0.0, 0.26, waterDist)) * scaleRef;
+
+          fxCtx.fillStyle = `rgba(255, 240, 220, ${(alpha * 0.55).toFixed(3)})`;
+          fxCtx.beginPath();
+          fxCtx.ellipse(p.x, p.y, r * 3.8, Math.max(0.55, r * 0.42), 0, 0, Math.PI * 2);
+          fxCtx.fill();
+
+          fxCtx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+          fxCtx.beginPath();
+          fxCtx.arc(p.x, p.y, Math.max(0.55, r * 0.52), 0, Math.PI * 2);
+          fxCtx.fill();
+        }
+        fxCtx.restore();
+
+        // 2. 3D Tumbling Crimson Maple Leaves Swirled by Mouse Breeze
+        const mxPx = mouse.nx * viewW;
+        const myPx = mouse.ny * viewH;
+        const interactR = Math.min(viewW, viewH) * 0.22;
+        const cursorSpeed = Math.min(Math.hypot(mouse.vx, mouse.vy), 2.8);
+        const gust = Math.sin(elapsed * 0.58) * 0.014 + Math.sin(elapsed * 1.38 + 1.0) * 0.006;
+
+        for (let i = 0; i < leaves.length; i++) {
+          const lf = leaves[i];
+          const parallaxX = mouse.x * 38 * lf.depth;
+          const parallaxY = mouse.y * 22 * lf.depth;
+          const curPx = lf.x * viewW - parallaxX;
+          const curPy = lf.y * viewH - parallaxY;
+
+          const dx = curPx - mxPx;
+          const dy = curPy - myPx;
+          const dist = Math.hypot(dx, dy);
+          if (dist < interactR && dist > 1) {
+            const influence = Math.pow(1 - dist / interactR, 1.6) * (0.45 + lf.depth * 0.78);
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const swirl = (0.045 + cursorSpeed * 0.24) * influence;
+            const repel = (0.025 + cursorSpeed * 0.08) * influence;
+
+            lf.swirlVx += (mouse.vx * 0.44 * influence + (-ny * swirl + nx * repel)) * dt * 2.4;
+            lf.swirlVy += (mouse.vy * 0.44 * influence + ( nx * swirl + ny * repel)) * dt * 2.4;
+
+            const spinKick = (0.85 + cursorSpeed * 2.5) * influence * dt;
+            lf.rotZ += spinKick * (lf.vRotZ >= 0 ? 1.4 : -1.4);
+            lf.flipX += spinKick * 2.2;
+            lf.flipY += spinKick * 1.7;
+          }
+
+          const damp = Math.exp(-2.5 * dt);
+          lf.swirlVx *= damp;
+          lf.swirlVy *= damp;
+
+          const flutterX = Math.sin(elapsed * lf.flutterFreq + lf.flutterPhase) * 0.016 * lf.depth;
+          const flutterY = Math.cos(elapsed * lf.flutterFreq * 0.85 + lf.flutterPhase) * 0.010 * lf.depth;
+
+          lf.x += (lf.vx + gust * lf.depth + flutterX + lf.swirlVx) * dt;
+          lf.y += (lf.vy + flutterY + lf.swirlVy) * dt;
+
+          lf.rotZ += lf.vRotZ * dt;
+          lf.flipX += lf.vFlipX * dt;
+          lf.flipY += lf.vFlipY * dt;
+
+          if (lf.x > 1.15 || lf.y > 1.15 || lf.x < -0.24 || lf.y < -0.26) {
+            const fresh = createMapleLeaf(false);
+            fresh.depth = lf.depth;
+            fresh.size = (7.5 + fresh.depth * 11.5) * (0.82 + Math.random() * 0.36);
+            fresh.alpha = 0.56 + fresh.depth * 0.38;
+            leaves[i] = fresh;
+            continue;
+          }
+
+          drawMapleLeaf(fxCtx, lf, lf.x * viewW - parallaxX, lf.y * viewH - parallaxY, scaleRef);
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // Resize & Main 60fps Loop + Pause Hooks
+      // -----------------------------------------------------------------------
+      function resize() {
+        viewW = window.innerWidth || 1920;
+        viewH = window.innerHeight || 1080;
+        dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+
+        const cw = Math.max(1, Math.round(viewW * dpr));
+        const ch = Math.max(1, Math.round(viewH * dpr));
+        glCanvas.width = cw;
+        glCanvas.height = ch;
+        fxCanvas.width = cw;
+        fxCanvas.height = ch;
+        if (fxCtx) fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (gl && !contextLost) gl.viewport(0, 0, cw, ch);
+      }
+      window.addEventListener('resize', resize, { passive: true });
+
+      let pausedByHost = false;
+      let rafId = null;
+      let lastFrameTime = performance.now();
+      const frameMinMs = 1000 / CONFIG.targetFPS;
+
+      function resumeLoopIfActive() {
+        if (!pausedByHost && !document.hidden && rafId === null) {
+          lastFrameTime = performance.now();
+          rafId = requestAnimationFrame(tick);
+        }
+      }
+
+      window.__wallpaperSetPaused = (paused) => {
+        pausedByHost = Boolean(paused);
+        if (pausedByHost && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        } else {
+          resumeLoopIfActive();
+        }
+      };
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        } else {
+          resumeLoopIfActive();
+        }
+      });
+
+      function tick(now) {
+        if (pausedByHost || document.hidden) {
+          rafId = null;
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+
+        const rawMs = now - lastFrameTime;
+        if (rawMs < frameMinMs * 0.85) return;
+        lastFrameTime = now;
+
+        const dt = Math.min(rawMs / 1000, 0.04);
+        elapsed += dt;
+
+        const lerpAlpha = 1.0 - Math.exp(-CONFIG.parallaxDamping * dt);
+        mouse.x += (mouse.tx - mouse.x) * lerpAlpha;
+        mouse.y += (mouse.ty - mouse.y) * lerpAlpha;
+
+        const rawVx = (mouse.nx - mouse.prevNx) / Math.max(dt, 0.004);
+        const rawVy = (mouse.ny - mouse.prevNy) / Math.max(dt, 0.004);
+        mouse.prevNx = mouse.nx;
+        mouse.prevNy = mouse.ny;
+
+        const velDecay = 1.0 - Math.exp(-7.5 * dt);
+        mouse.vx += (rawVx - mouse.vx) * velDecay;
+        mouse.vy += (rawVy - mouse.vy) * velDecay;
+
+        const speed = Math.min(Math.hypot(mouse.vx, mouse.vy), 2.8);
+        breezeBoost += (speed * 0.34 - breezeBoost) * (1.0 - Math.exp(-4.0 * dt));
+        const activeBreeze = 1.0 + breezeBoost;
+
+        if (gl && glReady && !contextLost && program && uniforms) {
+          for (let i = 0; i < 4; i++) {
+            const rp = ripples[i];
+            const base = i * 4;
+            rippleUniformArray[base] = rp.x;
+            rippleUniformArray[base + 1] = rp.y;
+            rippleUniformArray[base + 2] = rp.t;
+            rippleUniformArray[base + 3] = rp.s;
+          }
+
+          gl.useProgram(program);
+          gl.uniform1i(uniforms.u_tex, 0);
+          gl.uniform2f(uniforms.u_resolution, glCanvas.width, glCanvas.height);
+          gl.uniform2f(uniforms.u_imgSize, CONFIG.imgWidth, CONFIG.imgHeight);
+          gl.uniform1f(uniforms.u_time, elapsed);
+          gl.uniform2f(uniforms.u_mouse, mouse.x, mouse.y);
+          gl.uniform1f(uniforms.u_breeze, activeBreeze);
+          gl.uniform4fv(uniforms.u_ripples, rippleUniformArray);
+          gl.uniform1f(uniforms.u_zoomSafety, CONFIG.zoomSafety);
+          gl.uniform1f(uniforms.u_sharpness, CONFIG.casSharpness);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+
+        renderAtmosphere(dt);
+      }
+
+      initAtmosphere();
+      initWebGL();
+      resize();
+      rafId = requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
