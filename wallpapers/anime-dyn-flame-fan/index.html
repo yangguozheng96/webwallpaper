@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>帅气动漫 · 炽焰红扇舞姬</title>
+  <style>
+    *, *::before, *::after {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #080b12;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Hiragino Sans GB", "PingFang SC", sans-serif;
+    }
+
+    canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    #gl-canvas {
+      z-index: 1;
+      background: #080b12 url('./assets/artwork.jpg') center / cover no-repeat;
+    }
+
+    #fx-canvas {
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    #clock-hud {
+      position: fixed;
+      left: 36px;
+      bottom: 32px;
+      z-index: 3;
+      pointer-events: none;
+      padding: 14px 20px 15px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, rgba(28, 12, 10, 0.56), rgba(44, 16, 12, 0.36));
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 118, 76, 0.34);
+      box-shadow:
+        0 12px 32px rgba(16, 6, 6, 0.46),
+        inset 0 1px 0 rgba(255, 206, 166, 0.22);
+      color: rgba(255, 246, 240, 0.96);
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    .hud-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: rgba(255, 148, 102, 0.96);
+      margin-bottom: 5px;
+    }
+
+    .hud-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 2px;
+      transform: rotate(45deg);
+      background: linear-gradient(135deg, #ffd07e, #eb2c2c);
+      box-shadow: 0 0 12px rgba(255, 86, 48, 0.95);
+    }
+
+    .hud-time {
+      font-size: clamp(36px, 4.1vw, 58px);
+      font-weight: 200;
+      letter-spacing: 0.04em;
+      line-height: 1.02;
+      font-variant-numeric: tabular-nums;
+      text-shadow: 0 2px 18px rgba(255, 76, 42, 0.34);
+    }
+
+    .hud-meta {
+      margin-top: 7px;
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      color: rgba(250, 214, 198, 0.84);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .hud-sep {
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: rgba(255, 132, 74, 0.90);
+    }
+
+    .hud-bar {
+      margin-top: 9px;
+      width: 132px;
+      height: 1.5px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(255, 84, 52, 0.98), rgba(255, 196, 102, 0.72), rgba(255, 84, 52, 0));
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <canvas id="fx-canvas"></canvas>
+
+  <div id="clock-hud" class="hidden" aria-hidden="true">
+    <div class="hud-tag">
+      <span class="hud-dot"></span>
+      <span>VERMILION FAN · FLAME DANCE</span>
+    </div>
+    <div class="hud-time" id="hud-time">--:--</div>
+    <div class="hud-meta">
+      <span id="hud-date">----.--.--</span>
+      <span class="hud-sep"></span>
+      <span id="hud-weekday">---</span>
+    </div>
+    <div class="hud-bar"></div>
+  </div>
+
+  <script src="./assets/artwork-data.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const CONFIG = {
+        targetFPS: 60,
+        showHUD: false,
+        zoomSafety: 1.028,
+        sharpness: 0.34,
+        emberCount: 54,
+        petalCount: 28,
+        flickThreshold: 1.25,
+        flickCooldown: 0.38,
+        parallaxStrength: 1.0
+      };
+
+      const glCanvas = document.getElementById('gl-canvas');
+      const fxCanvas = document.getElementById('fx-canvas');
+      const fx = fxCanvas.getContext('2d', { alpha: true });
+      const hudEl = document.getElementById('clock-hud');
+      const hudTimeEl = document.getElementById('hud-time');
+      const hudDateEl = document.getElementById('hud-date');
+      const hudWeekdayEl = document.getElementById('hud-weekday');
+
+      hudEl.classList.toggle('hidden', !CONFIG.showHUD);
+
+      const gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        preserveDrawingBuffer: true,
+        powerPreference: 'default'
+      });
+
+      let contextLost = false;
+      glCanvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        contextLost = true;
+      }, false);
+
+      const VERT_SRC = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      const FRAG_SRC = `
+        precision highp float;
+
+        uniform sampler2D u_tex;
+        uniform vec2 u_texelSize;
+        uniform vec2 u_coverScale;
+        uniform float u_time;
+        uniform vec2 u_mouse;
+        uniform float u_breeze;
+
+        varying vec2 v_uv;
+
+        float ellipseMask(vec2 p, vec2 c, vec2 r, float inner, float outer) {
+          float d = length((p - c) / r);
+          return 1.0 - smoothstep(inner, outer, d);
+        }
+
+        vec3 sampleCrisp(vec2 uv, float amount) {
+          vec3 c = texture2D(u_tex, uv).rgb;
+          vec3 n = texture2D(u_tex, uv + vec2(0.0, -u_texelSize.y)).rgb;
+          vec3 s = texture2D(u_tex, uv + vec2(0.0,  u_texelSize.y)).rgb;
+          vec3 e = texture2D(u_tex, uv + vec2( u_texelSize.x, 0.0)).rgb;
+          vec3 w = texture2D(u_tex, uv + vec2(-u_texelSize.x, 0.0)).rgb;
+          vec3 avg = (n + s + e + w) * 0.25;
+          vec3 minC = min(c, min(min(n, s), min(e, w)));
+          vec3 maxC = max(c, max(max(n, s), max(e, w)));
+          vec3 sharpened = c + (c - avg) * amount;
+          return clamp(sharpened, minC * 0.93, maxC * 1.05);
+        }
+
+        void main() {
+          vec2 baseUV = (v_uv - 0.5) * u_coverScale + 0.5;
+          vec2 mOffset = u_mouse - vec2(0.5);
+          float t = u_time;
+
+          // 1. 2.5D Depth: smoky ember atmosphere (0.14) -> dancer silhouette (0.68) -> raised crimson fan & foreground sleeve (0.88)
+          float dancerMask = ellipseMask(baseUV, vec2(0.62, 0.62), vec2(0.20, 0.44), 0.42, 1.08);
+          float leftArmFan = ellipseMask(baseUV, vec2(0.39, 0.69), vec2(0.18, 0.08), 0.40, 1.10);
+          float rightFan   = ellipseMask(baseUV, vec2(0.77, 0.16), vec2(0.10, 0.14), 0.35, 1.12);
+          float fgSleeve   = ellipseMask(baseUV, vec2(0.63, 0.72), vec2(0.15, 0.28), 0.35, 1.10);
+
+          float depth = 0.14;
+          depth = mix(depth, 0.68, clamp(max(dancerMask, leftArmFan), 0.0, 1.0));
+          depth = mix(depth, 0.86, clamp(max(rightFan, fgSleeve), 0.0, 1.0));
+
+          vec2 parallaxUV = (depth - 0.44) * mOffset * vec2(0.0160, 0.0102);
+
+          // 2. Strict face protection (0.595, 0.335) + graceful silk sleeve & white ponytail breeze
+          float faceProtect = ellipseMask(baseUV, vec2(0.595, 0.335), vec2(0.055, 0.075), 0.68, 1.15);
+          float ponytail    = ellipseMask(baseUV, vec2(0.665, 0.300), vec2(0.065, 0.115), 0.28, 1.12) * (1.0 - faceProtect);
+          float silkMask    = clamp(max(fgSleeve, ponytail), 0.0, 1.0) * (1.0 - faceProtect);
+
+          vec2 silkSway = vec2(
+            sin(t * 1.42 - baseUV.y * 10.5 + baseUV.x * 5.0) * 0.0018,
+            cos(t * 1.18 - baseUV.y * 8.0) * 0.0010
+          ) * silkMask * u_breeze;
+
+          vec2 sampleUV = clamp(baseUV - parallaxUV - silkSway, vec2(0.001), vec2(0.999));
+
+          // 3. Crisp 4K Sampling + Glowing Vermilion Fans & Rim Ember Heat
+          vec3 col = sampleCrisp(sampleUV, 0.34);
+          float luma = dot(col, vec3(0.299, 0.587, 0.114));
+          float redWarm = clamp((col.r - col.b * 0.85) * 1.5, 0.0, 1.0);
+
+          float flamePulse = 0.56 + 0.28 * sin(t * 2.1) + 0.16 * sin(t * 5.4 + 1.1);
+          float fanLeftGlow = ellipseMask(baseUV, vec2(0.32, 0.70), vec2(0.11, 0.06), 0.25, 1.18);
+          float fanRightGlow = ellipseMask(baseUV, vec2(0.78, 0.14), vec2(0.09, 0.10), 0.25, 1.18);
+
+          col += vec3(1.00, 0.44, 0.16) * (fanLeftGlow + fanRightGlow) * (0.08 + 0.18 * redWarm) * flamePulse;
+
+          // Subtle smoky crimson atmospheric glow breathing across edges
+          float bgFlame = (1.0 - dancerMask * 0.82) * (0.5 + 0.5 * sin(t * 0.75 + baseUV.x * 2.4));
+          col += vec3(1.00, 0.36, 0.14) * bgFlame * smoothstep(0.12, 0.65, luma) * 0.048;
+
+          vec2 vig = (v_uv - 0.5) * vec2(1.06, 1.04);
+          col *= clamp(1.0 - dot(vig, vig) * 0.14, 0.86, 1.0);
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `;
+
+      function compileShader(type, source) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, source);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          console.error('Shader error:', gl.getShaderInfoLog(sh));
+          gl.deleteShader(sh);
+          return null;
+        }
+        return sh;
+      }
+
+      let program = null;
+      let uniforms = null;
+      let texture = null;
+      let textureReady = false;
+      let texWidth = 3840;
+      let texHeight = 2160;
+
+      if (gl) {
+        const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+        const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+        if (vs && fs) {
+          program = gl.createProgram();
+          gl.attachShader(program, vs);
+          gl.attachShader(program, fs);
+          gl.linkProgram(program);
+          if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            console.error('Link error:', gl.getProgramInfoLog(program));
+            program = null;
+          }
+        }
+
+        if (program) {
+          gl.useProgram(program);
+          const buf = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+          const loc = gl.getAttribLocation(program, 'a_pos');
+          gl.enableVertexAttribArray(loc);
+          gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+          uniforms = {
+            u_tex: gl.getUniformLocation(program, 'u_tex'),
+            u_texelSize: gl.getUniformLocation(program, 'u_texelSize'),
+            u_coverScale: gl.getUniformLocation(program, 'u_coverScale'),
+            u_time: gl.getUniformLocation(program, 'u_time'),
+            u_mouse: gl.getUniformLocation(program, 'u_mouse'),
+            u_breeze: gl.getUniformLocation(program, 'u_breeze')
+          };
+
+          texture = gl.createTexture();
+          const img = new Image();
+          img.onload = () => {
+            if (contextLost) return;
+            texWidth = img.naturalWidth || 3840;
+            texHeight = img.naturalHeight || 2160;
+            computeCoverScale();
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+            textureReady = true;
+          };
+          img.onerror = () => {
+            if (img.src !== './assets/artwork.jpg') img.src = './assets/artwork.jpg';
+          };
+          img.src = window.WALLPAPER_ARTWORK_DATA_URL || './assets/artwork.jpg';
+        }
+      }
+
+      let width = window.innerWidth || 1920;
+      let height = window.innerHeight || 1080;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+      let coverScale = [1, 1];
+
+      function computeCoverScale() {
+        const imgAspect = texWidth / Math.max(texHeight, 1);
+        const viewAspect = width / Math.max(height, 1);
+        let sx = 1.0;
+        let sy = 1.0;
+        if (viewAspect > imgAspect) sy = imgAspect / viewAspect;
+        else sx = viewAspect / imgAspect;
+        coverScale = [sx / CONFIG.zoomSafety, sy / CONFIG.zoomSafety];
+      }
+
+      function resize() {
+        width = Math.max(window.innerWidth, 1);
+        height = Math.max(window.innerHeight, 1);
+        dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+        glCanvas.width = Math.floor(width * dpr);
+        glCanvas.height = Math.floor(height * dpr);
+        if (gl) gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+
+        fxCanvas.width = Math.floor(width * dpr);
+        fxCanvas.height = Math.floor(height * dpr);
+        fx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        computeCoverScale();
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      // ====== Mouse & Blazing Vermilion Fan-Flame Arcs ======
+      const mouseTarget = { x: 0.5, y: 0.5 };
+      const mouseSmooth = { x: 0.5, y: 0.5 };
+      const mousePrev = { x: 0.5, y: 0.5 };
+      const mouseVel = { x: 0, y: 0 };
+      let breezeBoost = 0;
+      let lastPtrX = null;
+      let lastPtrY = null;
+      let lastPtrTime = 0;
+      let lastArcTime = -10;
+      let elapsed = 0;
+
+      const flameArcs = [];
+
+      function spawnFanArc(cx, cy, dx, dy) {
+        flameArcs.push({
+          x: cx,
+          y: cy,
+          angle: Math.atan2(dy, dx),
+          radius: 0.14 + Math.random() * 0.08,
+          age: 0,
+          life: 0.48
+        });
+      }
+
+      function handleNormalizedMouse(nx, ny) {
+        const cx = Math.max(0, Math.min(1, Number(nx)));
+        const cy = Math.max(0, Math.min(1, Number(ny)));
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+        mouseTarget.x = cx;
+        mouseTarget.y = cy;
+
+        const nowSec = performance.now() / 1000;
+        if (lastPtrX !== null) {
+          const dtPtr = Math.max(nowSec - lastPtrTime, 0.008);
+          if (dtPtr < 0.20) {
+            const dx = cx - lastPtrX;
+            const dy = cy - lastPtrY;
+            if (Math.hypot(dx, dy) / dtPtr >= CONFIG.flickThreshold && (elapsed - lastArcTime) >= CONFIG.flickCooldown && flameArcs.length < 5) {
+              spawnFanArc(cx, cy, dx, dy);
+              lastArcTime = elapsed;
+            }
+          }
+        }
+        lastPtrX = cx;
+        lastPtrY = cy;
+        lastPtrTime = nowSec;
+      }
+
+      window.__wallpaperMouseMove = handleNormalizedMouse;
+      window.addEventListener('mousemove', (e) => {
+        handleNormalizedMouse(e.clientX / Math.max(width, 1), e.clientY / Math.max(height, 1));
+      }, { passive: true });
+
+      const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      let lastClockSec = -1;
+
+      function updateClock(force) {
+        if (!CONFIG.showHUD && !force) return;
+        const now = new Date();
+        const sec = now.getSeconds();
+        if (!force && sec === lastClockSec) return;
+        lastClockSec = sec;
+        hudTimeEl.textContent = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+        hudDateEl.textContent = now.getFullYear() + '.' + String(now.getMonth() + 1).padStart(2, '0') + '.' + String(now.getDate()).padStart(2, '0');
+        hudWeekdayEl.textContent = WEEKDAYS[now.getDay()];
+      }
+
+      window.__wallpaperSetShowClock = (show) => {
+        CONFIG.showHUD = Boolean(show);
+        hudEl.classList.toggle('hidden', !CONFIG.showHUD);
+        if (CONFIG.showHUD) updateClock(true);
+      };
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'h' || e.key === 'H') window.__wallpaperSetShowClock(!CONFIG.showHUD);
+      });
+
+      // ====== 2D FX: Rising Vermilion Flame Embers + 3D Tumbling Glowing Crimson Silk Petals ======
+      function createEmber(spread) {
+        const depth = 0.25 + Math.random() * 0.75;
+        return {
+          x: Math.random(),
+          y: spread ? Math.random() : (1.04 + Math.random() * 0.12),
+          vx: (0.015 + Math.random() * 0.028) * (Math.random() < 0.7 ? 1 : -1),
+          vy: -(0.042 + Math.random() * 0.082) * (0.6 + depth * 0.55),
+          swirlVx: 0,
+          swirlVy: 0,
+          depth,
+          r: 1.0 + depth * 2.2,
+          phase: Math.random() * Math.PI * 2,
+          freq: 1.8 + Math.random() * 2.6,
+          hot: Math.random() < 0.45
+        };
+      }
+      const embers = Array.from({ length: CONFIG.emberCount }, () => createEmber(true));
+
+      function createFlamePetal(spread) {
+        const depth = 0.28 + Math.random() * 0.72;
+        return {
+          x: spread ? Math.random() : (-0.06 + Math.random() * 1.08),
+          y: spread ? Math.random() : (1.04 + Math.random() * 0.12),
+          vx: (0.022 + Math.random() * 0.032) * (0.6 + depth * 0.6),
+          vy: -(0.030 + Math.random() * 0.048) * (0.6 + depth * 0.6),
+          swirlVx: 0,
+          swirlVy: 0,
+          depth,
+          size: (4.5 + depth * 7.2) * (0.8 + Math.random() * 0.4),
+          rotZ: Math.random() * Math.PI * 2,
+          vRotZ: (Math.random() - 0.5) * 2.2,
+          flipX: Math.random() * Math.PI * 2,
+          vFlipX: (1.2 + Math.random() * 1.8) * (Math.random() < 0.5 ? 1 : -1),
+          phase: Math.random() * Math.PI * 2
+        };
+      }
+      const petals = Array.from({ length: CONFIG.petalCount }, () => createFlamePetal(true));
+
+      const frameInterval = 1000 / CONFIG.targetFPS;
+      let rafId = null;
+      let pausedByHost = false;
+      let lastFrameTime = performance.now();
+
+      function step(dt) {
+        elapsed += dt;
+        updateClock(false);
+
+        const follow = 1 - Math.exp(-6.0 * dt);
+        mouseSmooth.x += (mouseTarget.x - mouseSmooth.x) * follow;
+        mouseSmooth.y += (mouseTarget.y - mouseSmooth.y) * follow;
+
+        const rawVx = (mouseSmooth.x - mousePrev.x) / Math.max(dt, 0.004);
+        const rawVy = (mouseSmooth.y - mousePrev.y) / Math.max(dt, 0.004);
+        mousePrev.x = mouseSmooth.x;
+        mousePrev.y = mouseSmooth.y;
+
+        const vDecay = 1 - Math.exp(-8.0 * dt);
+        mouseVel.x += (rawVx - mouseVel.x) * vDecay;
+        mouseVel.y += (rawVy - mouseVel.y) * vDecay;
+        const cursorSpeed = Math.min(Math.hypot(mouseVel.x, mouseVel.y), 2.5);
+        breezeBoost += (cursorSpeed * 0.30 - breezeBoost) * (1 - Math.exp(-4.0 * dt));
+
+        if (gl && program && textureReady && !contextLost) {
+          gl.useProgram(program);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.uniform1i(uniforms.u_tex, 0);
+          gl.uniform2f(uniforms.u_texelSize, 1.0 / texWidth, 1.0 / texHeight);
+          gl.uniform2f(uniforms.u_coverScale, coverScale[0], coverScale[1]);
+          gl.uniform1f(uniforms.u_time, elapsed);
+          gl.uniform2f(
+            uniforms.u_mouse,
+            0.5 + (mouseSmooth.x - 0.5) * CONFIG.parallaxStrength,
+            0.5 + (mouseSmooth.y - 0.5) * CONFIG.parallaxStrength
+          );
+          gl.uniform1f(uniforms.u_breeze, 1.0 + breezeBoost);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+
+        fx.clearRect(0, 0, width, height);
+        const scaleRef = Math.min(width, height) / 1080;
+        const mxPx = mouseSmooth.x * width;
+        const myPx = mouseSmooth.y * height;
+        const interactR = Math.min(width, height) * 0.22;
+
+        fx.save();
+        fx.globalCompositeOperation = 'screen';
+
+        // A. Rising golden-crimson embers
+        for (let i = 0; i < embers.length; i++) {
+          const e = embers[i];
+          const pxBase = e.x * width - (mouseSmooth.x - 0.5) * 38 * e.depth;
+          const pyBase = e.y * height - (mouseSmooth.y - 0.5) * 24 * e.depth;
+          const dx = pxBase - mxPx;
+          const dy = pyBase - myPx;
+          const dist = Math.hypot(dx, dy);
+          if (dist < interactR && dist > 1) {
+            const inf = Math.pow(1 - dist / interactR, 1.55);
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const sw = (0.048 + cursorSpeed * 0.22) * inf;
+            e.swirlVx += (mouseVel.x * 0.40 * inf + (-ny * sw + nx * 0.02 * inf)) * dt * 2.4;
+            e.swirlVy += (mouseVel.y * 0.40 * inf + ( nx * sw + ny * 0.02 * inf)) * dt * 2.4;
+          }
+          const damp = Math.exp(-2.6 * dt);
+          e.swirlVx *= damp;
+          e.swirlVy *= damp;
+
+          e.x += (e.vx + Math.sin(elapsed * e.freq + e.phase) * 0.020 + e.swirlVx) * dt;
+          e.y += (e.vy + e.swirlVy) * dt;
+          if (e.y < -0.06 || e.x > 1.12 || e.x < -0.12) {
+            embers[i] = createEmber(false);
+            continue;
+          }
+
+          const px = e.x * width - (mouseSmooth.x - 0.5) * 38 * e.depth;
+          const py = e.y * height - (mouseSmooth.y - 0.5) * 24 * e.depth;
+          const tw = 0.45 + 0.55 * Math.sin(elapsed * 10.0 + e.phase);
+          const rad = e.r * 3.0 * scaleRef;
+          const alpha = (0.45 + e.depth * 0.42) * tw;
+          const eg = fx.createRadialGradient(px, py, 0, px, py, rad);
+          if (e.hot) {
+            eg.addColorStop(0, `rgba(255, 246, 206, ${alpha.toFixed(3)})`);
+            eg.addColorStop(0.42, `rgba(255, 138, 48, ${(alpha * 0.58).toFixed(3)})`);
+            eg.addColorStop(1, 'rgba(225, 36, 18, 0)');
+          } else {
+            eg.addColorStop(0, `rgba(255, 190, 112, ${alpha.toFixed(3)})`);
+            eg.addColorStop(0.42, `rgba(248, 68, 38, ${(alpha * 0.54).toFixed(3)})`);
+            eg.addColorStop(1, 'rgba(190, 18, 18, 0)');
+          }
+          fx.fillStyle = eg;
+          fx.beginPath();
+          fx.arc(px, py, rad, 0, Math.PI * 2);
+          fx.fill();
+        }
+
+        // B. 3D Tumbling scorched-crimson flame petals danced by mouse breeze
+        for (let i = 0; i < petals.length; i++) {
+          const p = petals[i];
+          const pxBase = p.x * width - (mouseSmooth.x - 0.5) * 44 * p.depth;
+          const pyBase = p.y * height - (mouseSmooth.y - 0.5) * 28 * p.depth;
+          const dx = pxBase - mxPx;
+          const dy = pyBase - myPx;
+          const dist = Math.hypot(dx, dy);
+          if (dist < interactR && dist > 1) {
+            const inf = Math.pow(1 - dist / interactR, 1.6);
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const sw = (0.052 + cursorSpeed * 0.24) * inf;
+            p.swirlVx += (mouseVel.x * 0.44 * inf + (-ny * sw + nx * 0.02 * inf)) * dt * 2.4;
+            p.swirlVy += (mouseVel.y * 0.44 * inf + ( nx * sw + ny * 0.02 * inf)) * dt * 2.4;
+            p.rotZ += (1.2 + cursorSpeed * 2.8) * inf * dt;
+            p.flipX += (1.6 + cursorSpeed * 2.6) * inf * dt;
+          }
+          const damp = Math.exp(-2.5 * dt);
+          p.swirlVx *= damp;
+          p.swirlVy *= damp;
+
+          p.x += (p.vx + Math.sin(elapsed * 1.4 + p.phase) * 0.018 + p.swirlVx) * dt;
+          p.y += (p.vy + p.swirlVy) * dt;
+          p.rotZ += p.vRotZ * dt;
+          p.flipX += p.vFlipX * dt;
+
+          if (p.y < -0.10 || p.x > 1.14 || p.x < -0.14) {
+            petals[i] = createFlamePetal(false);
+            continue;
+          }
+
+          const px = p.x * width - (mouseSmooth.x - 0.5) * 44 * p.depth;
+          const py = p.y * height - (mouseSmooth.y - 0.5) * 28 * p.depth;
+          const s = p.size * scaleRef;
+          const cxScale = Math.cos(p.flipX);
+          const sx = Math.abs(cxScale) < 0.18 ? (cxScale < 0 ? -0.18 : 0.18) : cxScale;
+          const a = 0.50 + p.depth * 0.36;
+
+          fx.save();
+          fx.translate(px, py);
+          fx.rotate(p.rotZ);
+          fx.scale(sx, 1);
+          const pg = fx.createLinearGradient(-s, 0, s, 0);
+          pg.addColorStop(0, `rgba(255, 224, 132, ${a.toFixed(3)})`);
+          pg.addColorStop(0.5, `rgba(255, 76, 42, ${(a * 0.92).toFixed(3)})`);
+          pg.addColorStop(1, `rgba(176, 20, 26, ${(a * 0.72).toFixed(3)})`);
+          fx.fillStyle = pg;
+          fx.beginPath();
+          fx.moveTo(0, -s * 0.95);
+          fx.quadraticCurveTo(s * 0.72, -s * 0.15, 0, s * 0.95);
+          fx.quadraticCurveTo(-s * 0.72, -s * 0.15, 0, -s * 0.95);
+          fx.fill();
+          fx.restore();
+        }
+
+        // C. Mouse-flick vermilion fan-flame arcs
+        fx.lineCap = 'round';
+        for (let i = flameArcs.length - 1; i >= 0; i--) {
+          const f = flameArcs[i];
+          f.age += dt;
+          if (f.age >= f.life) {
+            flameArcs.splice(i, 1);
+            continue;
+          }
+          const lt = f.age / f.life;
+          const alpha = Math.min(1, lt * 8) * Math.pow(1 - lt, 1.45);
+          const cx = f.x * width;
+          const cy = f.y * height;
+          const rPx = f.radius * Math.min(width, height) * (0.65 + lt * 0.85);
+          const span = 1.55;
+
+          fx.strokeStyle = `rgba(255, 72, 34, ${(alpha * 0.52).toFixed(3)})`;
+          fx.lineWidth = (10.0 * (1 - lt * 0.45)) * scaleRef;
+          fx.beginPath();
+          fx.arc(cx, cy, rPx, f.angle - span * 0.5, f.angle + span * 0.5);
+          fx.stroke();
+
+          fx.strokeStyle = `rgba(255, 232, 162, ${(alpha * 0.94).toFixed(3)})`;
+          fx.lineWidth = (2.6 * (1 - lt * 0.4)) * scaleRef;
+          fx.beginPath();
+          fx.arc(cx, cy, rPx, f.angle - span * 0.44, f.angle + span * 0.44);
+          fx.stroke();
+        }
+        fx.restore();
+      }
+
+      function loop(now) {
+        if (pausedByHost || document.hidden) {
+          rafId = null;
+          return;
+        }
+        const deltaMs = now - lastFrameTime;
+        if (deltaMs >= frameInterval - 1.5) {
+          lastFrameTime = now;
+          const dt = Math.min(deltaMs, 40) / 1000;
+          step(dt);
+        }
+        rafId = requestAnimationFrame(loop);
+      }
+
+      function resumeLoop() {
+        if (pausedByHost || document.hidden || rafId !== null) return;
+        lastFrameTime = performance.now();
+        rafId = requestAnimationFrame(loop);
+      }
+
+      window.__wallpaperSetPaused = (paused) => {
+        pausedByHost = Boolean(paused);
+        if (pausedByHost) {
+          if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+        } else {
+          resumeLoop();
+        }
+      };
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+        } else {
+          resumeLoop();
+        }
+      });
+
+      lastFrameTime = performance.now();
+      rafId = requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>可爱动漫 · 星光相机少女</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #080b12;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", sans-serif;
+    }
+
+    #gl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      background: #080b12 url('./assets/artwork.jpg') center / cover no-repeat;
+    }
+
+    #fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      pointer-events: none;
+    }
+
+    #clock-hud {
+      position: fixed;
+      left: 44px;
+      bottom: 38px;
+      pointer-events: none;
+      color: rgba(244, 248, 255, 0.96);
+      text-shadow:
+        0 2px 24px rgba(24, 38, 78, 0.58),
+        0 1px 5px rgba(20, 28, 60, 0.45);
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    #clock-tag {
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: rgba(164, 232, 255, 0.94);
+      margin-bottom: 6px;
+    }
+
+    #clock-time {
+      font-size: clamp(44px, 4.4vw, 68px);
+      font-weight: 200;
+      letter-spacing: -0.025em;
+      line-height: 1.02;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #clock-date {
+      margin-top: 6px;
+      padding-left: 3px;
+      font-size: clamp(12px, 1.0vw, 14px);
+      font-weight: 400;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(255, 206, 232, 0.90);
+      -webkit-font-smoothing: antialiased;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <canvas id="fx-canvas"></canvas>
+
+  <div id="clock-hud" class="hidden" aria-hidden="true">
+    <div id="clock-tag">MARCH 7TH · STARLIGHT SNAP</div>
+    <div id="clock-time">--:--</div>
+    <div id="clock-date">---</div>
+  </div>
+
+  <script src="./assets/artwork-data.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const CONFIG = {
+        showHUD: false,
+        targetFPS: 60,
+        maxDPR: 2.0,
+        zoomSafety: 1.028,
+        casSharpness: 0.34,
+        imgWidth: 3840,
+        imgHeight: 2160,
+        parallaxDamping: 5.2,
+        starCount: 74,
+        prismCount: 38,
+      };
+
+      const glCanvas = document.getElementById('gl-canvas');
+      const fxCanvas = document.getElementById('fx-canvas');
+      const fxCtx = fxCanvas.getContext('2d', { alpha: true });
+      const hudEl = document.getElementById('clock-hud');
+      const timeEl = document.getElementById('clock-time');
+      const dateEl = document.getElementById('clock-date');
+
+      const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      let lastMinuteKey = '';
+
+      function syncHudVisibility() {
+        hudEl.classList.toggle('hidden', !CONFIG.showHUD);
+      }
+      syncHudVisibility();
+
+      function updateClock(force) {
+        if (!CONFIG.showHUD && !force) return;
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const key = hh + ':' + mm + ':' + now.getDate();
+        if (!force && key === lastMinuteKey) return;
+        lastMinuteKey = key;
+        timeEl.textContent = hh + ':' + mm;
+        dateEl.textContent = WEEKDAYS[now.getDay()] + ' · ' + MONTHS[now.getMonth()] + ' ' + now.getDate();
+      }
+      updateClock(false);
+      setInterval(() => updateClock(false), 1000);
+
+      window.__wallpaperSetShowClock = (show) => {
+        CONFIG.showHUD = Boolean(show);
+        syncHudVisibility();
+        if (CONFIG.showHUD) updateClock(true);
+      };
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'h' || e.key === 'H') {
+          window.__wallpaperSetShowClock(!CONFIG.showHUD);
+        }
+      });
+
+      const gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        preserveDrawingBuffer: true,
+        powerPreference: 'default',
+      });
+
+      let glReady = false;
+      let contextLost = false;
+      let program = null;
+      let texture = null;
+      let uniforms = null;
+
+      glCanvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        contextLost = true;
+      }, false);
+
+      glCanvas.addEventListener('webglcontextrestored', () => {
+        contextLost = false;
+        initWebGL();
+      }, false);
+
+      const VERT_SRC = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      const FRAG_SRC = `
+        precision highp float;
+
+        uniform sampler2D u_tex;
+        uniform vec2 u_resolution;
+        uniform vec2 u_imgSize;
+        uniform float u_time;
+        uniform vec2 u_mouse;
+        uniform float u_breeze;
+        uniform float u_zoomSafety;
+        uniform float u_sharpness;
+
+        varying vec2 v_uv;
+
+        float hash12(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }
+
+        float ellipseMask(vec2 p, vec2 c, vec2 r, float inner, float outer) {
+          float d = length((p - c) / r);
+          return 1.0 - smoothstep(inner, outer, d);
+        }
+
+        vec2 toCoverUv(vec2 screenUv) {
+          float screenAspect = u_resolution.x / max(u_resolution.y, 1.0);
+          float imgAspect = u_imgSize.x / max(u_imgSize.y, 1.0);
+          vec2 centered = screenUv - 0.5;
+          if (screenAspect > imgAspect) {
+            centered.y *= imgAspect / screenAspect;
+          } else {
+            centered.x *= screenAspect / imgAspect;
+          }
+          centered /= u_zoomSafety;
+          return centered + 0.5;
+        }
+
+        vec3 sampleCrisp(vec2 uv, float amount) {
+          vec2 texel = 1.0 / u_imgSize;
+          vec3 c = texture2D(u_tex, uv).rgb;
+          if (amount <= 0.001) return c;
+          vec3 n = texture2D(u_tex, uv + vec2(0.0, -texel.y)).rgb;
+          vec3 s = texture2D(u_tex, uv + vec2(0.0,  texel.y)).rgb;
+          vec3 e = texture2D(u_tex, uv + vec2( texel.x, 0.0)).rgb;
+          vec3 w = texture2D(u_tex, uv + vec2(-texel.x, 0.0)).rgb;
+          vec3 minRGB = min(c, min(min(n, s), min(e, w)));
+          vec3 maxRGB = max(c, max(max(n, s), max(e, w)));
+          vec3 amp = sqrt(clamp(min(minRGB, 1.0 - maxRGB) / max(maxRGB, vec3(0.0001)), 0.0, 1.0));
+          vec3 weight = amp * (-1.0 / mix(8.0, 5.0, clamp(amount, 0.0, 1.0)));
+          vec3 sharpened = (c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
+          return clamp(mix(c, sharpened, clamp(amount * 1.45, 0.0, 1.0)), 0.0, 1.0);
+        }
+
+        void main() {
+          vec2 baseUv = toCoverUv(v_uv);
+          float t = u_time;
+
+          // March 7th calibrated protection & depth regions
+          float faceProtect = ellipseMask(baseUv, vec2(0.618, 0.285), vec2(0.068, 0.082), 0.54, 1.10);
+          float charBody = ellipseMask(baseUv, vec2(0.55, 0.65), vec2(0.28, 0.36), 0.40, 1.08);
+          float legsMask = ellipseMask(baseUv, vec2(0.28, 0.80), vec2(0.26, 0.22), 0.40, 1.08);
+          float cameraMask = ellipseMask(baseUv, vec2(0.305, 0.440), vec2(0.075, 0.075), 0.45, 1.05);
+          float papersMask = ellipseMask(baseUv, vec2(0.875, 0.460), vec2(0.150, 0.300), 0.30, 1.08);
+          float charMask = clamp(max(faceProtect, max(charBody, max(legsMask, cameraMask))), 0.0, 1.0);
+
+          float depth = 0.14;
+          depth = mix(depth, 0.58, smoothstep(0.58, 0.80, baseUv.y));
+          depth = mix(depth, 0.74, charMask);
+          depth = mix(depth, 0.88, papersMask);
+
+          vec2 parallaxShift = u_mouse * vec2(0.0110, 0.0062) * (depth - 0.44);
+
+          // Breezy flutter on pink hair tips & swirling white photo papers on right
+          float hairTips = ellipseMask(baseUv, vec2(0.715, 0.245), vec2(0.090, 0.120), 0.28, 1.08) * (1.0 - faceProtect);
+          float breezeRegion = clamp(max(hairTips, papersMask), 0.0, 1.0);
+          float w1 = sin(t * 1.55 + baseUv.x * 10.2 + baseUv.y * 5.8);
+          float w2 = cos(t * 2.20 - baseUv.y * 13.0 + 0.6);
+          vec2 breezeSway = vec2(w1 * 0.0022, w2 * 0.0014) * breezeRegion * u_breeze;
+
+          // Subtle playful breathing on torso
+          float breathMask = ellipseMask(baseUv, vec2(0.665, 0.565), vec2(0.095, 0.125), 0.35, 1.05) * (1.0 - faceProtect);
+          vec2 breathShift = vec2(0.0, sin(t * 1.32) * 0.0026) * breathMask;
+
+          vec2 sampleUv = clamp(baseUv + parallaxShift - breezeSway - breathShift, vec2(0.001), vec2(0.999));
+          vec3 col = sampleCrisp(sampleUv, u_sharpness);
+
+          // Deep-space starfield twinkle in upper night sky
+          float skyMask = (1.0 - smoothstep(0.50, 0.64, sampleUv.y)) * (1.0 - charMask) * (1.0 - papersMask * 0.85);
+          float luma = dot(col, vec3(0.299, 0.587, 0.114));
+          if (skyMask > 0.01 && luma > 0.34) {
+            vec2 cell = floor(sampleUv * vec2(130.0, 74.0));
+            float phase = hash12(cell) * 6.28318;
+            float spd = 1.8 + hash12(cell + 9.4) * 2.8;
+            float tw = 0.65 + 0.55 * sin(t * spd + phase);
+            col += vec3(0.86, 0.94, 1.0) * smoothstep(0.34, 0.82, luma) * skyMask * (tw - 0.65) * 0.28;
+          }
+
+          // Playful pastel cyan lens shimmer on her camera
+          float lensGlow = ellipseMask(sampleUv, vec2(0.295, 0.436), vec2(0.030, 0.042), 0.10, 1.05);
+          float lensPulse = pow(0.5 + 0.5 * sin(t * 1.9), 4.0);
+          col += vec3(0.58, 0.94, 1.0) * lensGlow * (0.04 + 0.18 * lensPulse);
+
+          vec2 vig = (v_uv - 0.5) * vec2(1.05, 1.03);
+          col *= 1.0 - smoothstep(0.52, 1.08, dot(vig, vig)) * 0.10;
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `;
+
+      function compileShader(type, source) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, source);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          console.error('Shader error:', gl.getShaderInfoLog(sh));
+          gl.deleteShader(sh);
+          return null;
+        }
+        return sh;
+      }
+
+      function initWebGL() {
+        if (!gl) return;
+        const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+        const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+        if (!vs || !fs) return;
+        program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+        gl.useProgram(program);
+
+        const posBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+        const posLoc = gl.getAttribLocation(program, 'a_pos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        uniforms = {
+          u_tex: gl.getUniformLocation(program, 'u_tex'),
+          u_resolution: gl.getUniformLocation(program, 'u_resolution'),
+          u_imgSize: gl.getUniformLocation(program, 'u_imgSize'),
+          u_time: gl.getUniformLocation(program, 'u_time'),
+          u_mouse: gl.getUniformLocation(program, 'u_mouse'),
+          u_breeze: gl.getUniformLocation(program, 'u_breeze'),
+          u_zoomSafety: gl.getUniformLocation(program, 'u_zoomSafety'),
+          u_sharpness: gl.getUniformLocation(program, 'u_sharpness'),
+        };
+
+        texture = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([16, 20, 36, 255]));
+
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          if (contextLost) return;
+          CONFIG.imgWidth = img.naturalWidth || 3840;
+          CONFIG.imgHeight = img.naturalHeight || 2160;
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          glReady = true;
+        };
+        img.onerror = () => {
+          if (img.src !== './assets/artwork.jpg') img.src = './assets/artwork.jpg';
+        };
+        img.src = window.WALLPAPER_ARTWORK_DATA_URL || './assets/artwork.jpg';
+      }
+
+      let viewW = window.innerWidth || 1920;
+      let viewH = window.innerHeight || 1080;
+      let dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+      const mouse = { tx: 0, ty: 0, x: 0, y: 0, nx: 0.5, ny: 0.5, prevNx: 0.5, prevNy: 0.5, vx: 0, vy: 0 };
+      let breezeBoost = 0;
+
+      function clamp01(v) {
+        return Math.max(0, Math.min(1, v));
+      }
+
+      function handlePointer(nx, ny) {
+        const cx = clamp01(Number(nx));
+        const cy = clamp01(Number(ny));
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+        mouse.nx = cx;
+        mouse.ny = cy;
+        mouse.tx = (cx - 0.5) * 2.0;
+        mouse.ty = (cy - 0.5) * 2.0;
+      }
+
+      window.__wallpaperMouseMove = handlePointer;
+      window.addEventListener('mousemove', (e) => {
+        handlePointer(e.clientX / Math.max(viewW, 1), e.clientY / Math.max(viewH, 1));
+      }, { passive: true });
+
+      // -----------------------------------------------------------------------
+      // Canvas2D Starlight Magic FX: Pastel Cyan/Pink 4-Point Prisms + Shooting Stars
+      // -----------------------------------------------------------------------
+      const PALETTE = [
+        [156, 232, 255], // March 7th glacial cyan
+        [255, 186, 224], // March 7th sakura pink
+        [255, 252, 255], // starlight white
+        [192, 214, 255], // astral blue
+      ];
+
+      const stars = Array.from({ length: CONFIG.starCount }, () => {
+        const bright = Math.random() < 0.24;
+        return {
+          x: Math.random(),
+          y: 0.02 + Math.random() * 0.52,
+          r: bright ? 1.15 + Math.random() * 1.0 : 0.55 + Math.random() * 0.8,
+          phase: Math.random() * Math.PI * 2,
+          speed: 1.4 + Math.random() * 2.4,
+          alpha: bright ? 0.55 + Math.random() * 0.35 : 0.26 + Math.random() * 0.42,
+          col: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+          cross: bright,
+        };
+      });
+
+      const prisms = Array.from({ length: CONFIG.prismCount }, () => {
+        const depth = 0.28 + Math.random() * 0.72;
+        return {
+          x: Math.random(),
+          y: Math.random(),
+          vx: 0.008 + Math.random() * 0.016,
+          vy: -0.008 + (Math.random() - 0.5) * 0.012,
+          swirlVx: 0,
+          swirlVy: 0,
+          depth,
+          size: 3.0 + depth * 5.2,
+          rot: Math.random() * Math.PI,
+          rotSpeed: (Math.random() - 0.5) * 0.9,
+          phase: Math.random() * Math.PI * 2,
+          speed: 1.2 + Math.random() * 1.9,
+          col: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+        };
+      });
+
+      const shootingStars = [];
+      let nextShoot = 3.2;
+
+      function drawDiamondStar(ctx, x, y, r, rot, col, alpha) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+
+        const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.4);
+        glow.addColorStop(0, `rgba(255,255,255,${alpha.toFixed(3)})`);
+        glow.addColorStop(0.42, `rgba(${col[0]},${col[1]},${col[2]},${(alpha * 0.55).toFixed(3)})`);
+        glow.addColorStop(1, `rgba(${col[0]},${col[1]},${col[2]},0)`);
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = `rgba(255,255,255,${Math.min(1, alpha * 1.05).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 1.5);
+        ctx.quadraticCurveTo(r * 0.16, -r * 0.16, r * 1.5, 0);
+        ctx.quadraticCurveTo(r * 0.16, r * 0.16, 0, r * 1.5);
+        ctx.quadraticCurveTo(-r * 0.16, r * 0.16, -r * 1.5, 0);
+        ctx.quadraticCurveTo(-r * 0.16, -r * 0.16, 0, -r * 1.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function renderFX(dt, elapsed) {
+        if (!fxCtx) return;
+        fxCtx.clearRect(0, 0, viewW, viewH);
+        const scaleRef = Math.min(viewW, viewH) / 1080;
+        const mxPx = mouse.nx * viewW;
+        const myPx = mouse.ny * viewH;
+        const interactR = Math.min(viewW, viewH) * 0.22;
+
+        fxCtx.save();
+        fxCtx.globalCompositeOperation = 'lighter';
+
+        // 1. Twinkling Astral Starfield
+        for (let i = 0; i < stars.length; i++) {
+          const s = stars[i];
+          const tw = 0.34 + 0.66 * (0.5 + 0.5 * Math.sin(elapsed * s.speed + s.phase));
+          const alpha = s.alpha * tw;
+          const px = (s.x - mouse.x * 0.004) * viewW;
+          const py = (s.y - mouse.y * 0.0025) * viewH;
+          const r = s.r * scaleRef;
+
+          const halo = fxCtx.createRadialGradient(px, py, 0, px, py, r * 3.8);
+          halo.addColorStop(0, `rgba(255,255,255,${alpha.toFixed(3)})`);
+          halo.addColorStop(0.42, `rgba(${s.col[0]},${s.col[1]},${s.col[2]},${(alpha * 0.4).toFixed(3)})`);
+          halo.addColorStop(1, `rgba(${s.col[0]},${s.col[1]},${s.col[2]},0)`);
+          fxCtx.fillStyle = halo;
+          fxCtx.beginPath();
+          fxCtx.arc(px, py, r * 3.8, 0, Math.PI * 2);
+          fxCtx.fill();
+
+          if (s.cross && tw > 0.65) {
+            const len = r * (3.6 + tw * 2.5);
+            fxCtx.strokeStyle = `rgba(${s.col[0]},${s.col[1]},${s.col[2]},${(alpha * 0.62).toFixed(3)})`;
+            fxCtx.lineWidth = Math.max(0.65, 0.8 * scaleRef);
+            fxCtx.beginPath();
+            fxCtx.moveTo(px - len, py);
+            fxCtx.lineTo(px + len, py);
+            fxCtx.moveTo(px, py - len);
+            fxCtx.lineTo(px, py + len);
+            fxCtx.stroke();
+          }
+        }
+
+        // 2. Shooting Stars
+        if (elapsed >= nextShoot && shootingStars.length < 2) {
+          const sx = 0.06 + Math.random() * 0.52;
+          const sy = 0.04 + Math.random() * 0.22;
+          const ang = 0.26 + Math.random() * 0.28;
+          const spd = 0.44 + Math.random() * 0.24;
+          shootingStars.push({
+            x: sx, y: sy,
+            vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd * 0.72,
+            age: 0, life: 0.68 + Math.random() * 0.42, tail: 0.068 + Math.random() * 0.045,
+          });
+          nextShoot = elapsed + 5.6 + Math.random() * 7.8;
+        }
+
+        for (let i = shootingStars.length - 1; i >= 0; i--) {
+          const st = shootingStars[i];
+          st.age += dt;
+          st.x += st.vx * dt;
+          st.y += st.vy * dt;
+          if (st.age >= st.life || st.y > 0.56) {
+            shootingStars.splice(i, 1);
+            continue;
+          }
+          const env = Math.sin((st.age / st.life) * Math.PI);
+          const norm = Math.hypot(st.vx, st.vy) || 1;
+          const hx = st.x * viewW;
+          const hy = st.y * viewH;
+          const tx = (st.x - (st.vx / norm) * st.tail) * viewW;
+          const ty = (st.y - (st.vy / norm) * st.tail) * viewH;
+          const grad = fxCtx.createLinearGradient(hx, hy, tx, ty);
+          grad.addColorStop(0, `rgba(255,255,255,${env.toFixed(3)})`);
+          grad.addColorStop(0.32, `rgba(168,232,255,${(env * 0.72).toFixed(3)})`);
+          grad.addColorStop(0.68, `rgba(255,186,224,${(env * 0.35).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(255,186,224,0)');
+          fxCtx.strokeStyle = grad;
+          fxCtx.lineWidth = Math.max(1.2, 1.9 * scaleRef);
+          fxCtx.lineCap = 'round';
+          fxCtx.beginPath();
+          fxCtx.moveTo(hx, hy);
+          fxCtx.lineTo(tx, ty);
+          fxCtx.stroke();
+        }
+
+        // 3. Drifting Pastel Diamond Starlight Prisms
+        for (let i = 0; i < prisms.length; i++) {
+          const p = prisms[i];
+          const px = (p.x - mouse.x * 0.015 * p.depth) * viewW;
+          const py = (p.y - mouse.y * 0.009 * p.depth) * viewH;
+          const dx = px - mxPx;
+          const dy = py - myPx;
+          const dist = Math.hypot(dx, dy);
+          if (dist < interactR && dist > 1) {
+            const inf = Math.pow(1 - dist / interactR, 1.5);
+            p.swirlVx += (mouse.vx * 0.36 + (dx / dist) * 0.05) * inf * dt * 2.4;
+            p.swirlVy += (mouse.vy * 0.36 + (dy / dist) * 0.05) * inf * dt * 2.4;
+          }
+          const damp = Math.exp(-2.2 * dt);
+          p.swirlVx *= damp;
+          p.swirlVy *= damp;
+
+          p.x += (p.vx + Math.sin(elapsed * 0.8 + p.phase) * 0.008 + p.swirlVx) * dt;
+          p.y += (p.vy + Math.cos(elapsed * 0.9 + p.phase) * 0.006 + p.swirlVy) * dt;
+          p.rot += p.rotSpeed * dt;
+
+          if (p.x > 1.06) p.x = -0.06;
+          if (p.x < -0.06) p.x = 1.06;
+          if (p.y < -0.06) p.y = 1.06;
+          if (p.y > 1.06) p.y = -0.06;
+
+          const pulse = 0.24 + 0.76 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * p.speed + p.phase), 1.6);
+          const drawX = (p.x - mouse.x * 0.015 * p.depth) * viewW;
+          const drawY = (p.y - mouse.y * 0.009 * p.depth) * viewH;
+          drawDiamondStar(fxCtx, drawX, drawY, p.size * (0.7 + pulse * 0.55) * scaleRef, p.rot, p.col, (0.28 + p.depth * 0.46) * pulse);
+        }
+
+        fxCtx.restore();
+      }
+
+      function resize() {
+        viewW = Math.max(window.innerWidth || 1920, 1);
+        viewH = Math.max(window.innerHeight || 1080, 1);
+        dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+        const cw = Math.round(viewW * dpr);
+        const ch = Math.round(viewH * dpr);
+        glCanvas.width = cw;
+        glCanvas.height = ch;
+        fxCanvas.width = cw;
+        fxCanvas.height = ch;
+        if (fxCtx) fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (gl && !contextLost) gl.viewport(0, 0, cw, ch);
+      }
+      window.addEventListener('resize', resize, { passive: true });
+
+      let pausedByHost = false;
+      let rafId = null;
+      let elapsed = 0;
+      let lastFrameTime = performance.now();
+      const frameMinMs = 1000 / CONFIG.targetFPS;
+
+      function resumeLoop() {
+        if (!pausedByHost && !document.hidden && rafId === null) {
+          lastFrameTime = performance.now();
+          rafId = requestAnimationFrame(tick);
+        }
+      }
+
+      window.__wallpaperSetPaused = (paused) => {
+        pausedByHost = Boolean(paused);
+        if (pausedByHost && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        } else {
+          resumeLoop();
+        }
+      };
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        } else {
+          resumeLoop();
+        }
+      });
+
+      function tick(now) {
+        if (pausedByHost || document.hidden) {
+          rafId = null;
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+
+        const rawMs = now - lastFrameTime;
+        if (rawMs < frameMinMs * 0.85) return;
+        lastFrameTime = now;
+
+        const dt = Math.min(rawMs / 1000, 0.04);
+        elapsed += dt;
+
+        const lerpAlpha = 1.0 - Math.exp(-CONFIG.parallaxDamping * dt);
+        mouse.x += (mouse.tx - mouse.x) * lerpAlpha;
+        mouse.y += (mouse.ty - mouse.y) * lerpAlpha;
+
+        const dvx = (mouse.nx - mouse.prevNx) / Math.max(dt, 0.008);
+        const dvy = (mouse.ny - mouse.prevNy) / Math.max(dt, 0.008);
+        mouse.prevNx = mouse.nx;
+        mouse.prevNy = mouse.ny;
+        const vBlend = 1.0 - Math.exp(-10.0 * dt);
+        mouse.vx += (dvx - mouse.vx) * vBlend;
+        mouse.vy += (dvy - mouse.vy) * vBlend;
+
+        const speed = Math.min(Math.hypot(mouse.vx, mouse.vy), 3.0);
+        breezeBoost += (Math.min(0.85, speed * 0.28) - breezeBoost) * (1.0 - Math.exp(-3.2 * dt));
+
+        if (gl && program && glReady && !contextLost) {
+          gl.useProgram(program);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.uniform1i(uniforms.u_tex, 0);
+          gl.uniform2f(uniforms.u_resolution, glCanvas.width, glCanvas.height);
+          gl.uniform2f(uniforms.u_imgSize, CONFIG.imgWidth, CONFIG.imgHeight);
+          gl.uniform1f(uniforms.u_time, elapsed);
+          gl.uniform2f(uniforms.u_mouse, mouse.x, mouse.y);
+          gl.uniform1f(uniforms.u_breeze, 1.0 + breezeBoost);
+          gl.uniform1f(uniforms.u_zoomSafety, CONFIG.zoomSafety);
+          gl.uniform1f(uniforms.u_sharpness, CONFIG.casSharpness);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+
+        renderFX(dt, elapsed);
+      }
+
+      resize();
+      initWebGL();
+      resumeLoop();
+    })();
+  </script>
+</body>
+</html>

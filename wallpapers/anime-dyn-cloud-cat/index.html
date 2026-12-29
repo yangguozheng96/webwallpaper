@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>可爱动漫 · 云端漫步与白猫</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden; background: #080b12;
+      user-select: none; -webkit-user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
+    }
+    #gl-canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
+      background: #080b12 url('./assets/artwork.jpg') center / cover no-repeat;
+    }
+    #fx-canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; pointer-events: none;
+    }
+    #clock-hud {
+      position: fixed; left: 44px; bottom: 38px; pointer-events: none;
+      color: rgba(255, 252, 246, 0.95);
+      text-shadow: 0 2px 20px rgba(48, 30, 22, 0.42), 0 1px 4px rgba(48, 30, 22, 0.25);
+      transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #clock-hud.hidden { display: none; opacity: 0; transform: translateY(6px); }
+    #clock-time {
+      font-size: clamp(44px, 4.4vw, 68px); font-weight: 200; letter-spacing: -0.025em;
+      line-height: 1.02; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+    }
+    #clock-date {
+      margin-top: 6px; padding-left: 3px; font-size: clamp(12px, 1.0vw, 14px);
+      font-weight: 400; letter-spacing: 0.14em; text-transform: uppercase;
+      color: rgba(255, 236, 214, 0.88); -webkit-font-smoothing: antialiased;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <canvas id="fx-canvas"></canvas>
+  <div id="clock-hud" class="hidden" aria-hidden="true">
+    <div id="clock-time">--:--</div>
+    <div id="clock-date">---</div>
+  </div>
+
+  <script src="./assets/artwork-data.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const CONFIG = {
+        showHUD: false,
+        targetFPS: 60,
+        maxDPR: 2.0,
+        zoomSafety: 1.028,
+        casSharpness: 0.34,
+        imgWidth: 1920,
+        imgHeight: 1080,
+        parallaxDamping: 5.0,
+        moteCount: 46,
+        ribbonCount: 7,
+      };
+
+      const glCanvas = document.getElementById('gl-canvas');
+      const fxCanvas = document.getElementById('fx-canvas');
+      const fxCtx = fxCanvas.getContext('2d', { alpha: true });
+      const hudEl = document.getElementById('clock-hud');
+      const timeEl = document.getElementById('clock-time');
+      const dateEl = document.getElementById('clock-date');
+
+      const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      let lastMinuteKey = '';
+
+      function syncHudVisibility() { hudEl.classList.toggle('hidden', !CONFIG.showHUD); }
+      syncHudVisibility();
+
+      function updateClock(force) {
+        if (!CONFIG.showHUD && !force) return;
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const key = hh + ':' + mm + ':' + now.getDate();
+        if (!force && key === lastMinuteKey) return;
+        lastMinuteKey = key;
+        timeEl.textContent = hh + ':' + mm;
+        dateEl.textContent = WEEKDAYS[now.getDay()] + ' \u00b7 ' + MONTHS[now.getMonth()] + ' ' + now.getDate();
+      }
+      updateClock();
+      setInterval(updateClock, 1000);
+
+      window.__wallpaperSetShowClock = (show) => {
+        CONFIG.showHUD = Boolean(show);
+        syncHudVisibility();
+        if (CONFIG.showHUD) updateClock(true);
+      };
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'h' || e.key === 'H') window.__wallpaperSetShowClock(!CONFIG.showHUD);
+      });
+
+      let viewW = window.innerWidth || 1920;
+      let viewH = window.innerHeight || 1080;
+      let dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+
+      const gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        preserveDrawingBuffer: true,
+        powerPreference: 'default',
+      });
+
+      let glReady = false, contextLost = false, program = null, texture = null, uniforms = null;
+      glCanvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); contextLost = true; }, false);
+      glCanvas.addEventListener('webglcontextrestored', () => { contextLost = false; initWebGL(); }, false);
+
+      const VERT_SRC = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      const FRAG_SRC = `
+        precision highp float;
+
+        uniform sampler2D u_tex;
+        uniform vec2 u_resolution;
+        uniform vec2 u_imgSize;
+        uniform float u_time;
+        uniform vec2 u_mouse;
+        uniform float u_breeze;
+        uniform float u_zoomSafety;
+        uniform float u_sharpness;
+
+        varying vec2 v_uv;
+
+        float hash12(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }
+
+        float valueNoise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
+                     mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);
+        }
+
+        float ellipseMask(vec2 p, vec2 c, vec2 r, float inner, float outer) {
+          float d = length((p - c) / r);
+          return 1.0 - smoothstep(inner, outer, d);
+        }
+
+        vec2 toCoverUv(vec2 screenUv) {
+          float screenAspect = u_resolution.x / max(u_resolution.y, 1.0);
+          float imgAspect = u_imgSize.x / max(u_imgSize.y, 1.0);
+          vec2 centered = screenUv - 0.5;
+          if (screenAspect > imgAspect) centered.y *= imgAspect / screenAspect;
+          else centered.x *= screenAspect / imgAspect;
+          centered /= u_zoomSafety;
+          return centered + 0.5;
+        }
+
+        vec3 sampleCrisp(vec2 uv, float amount) {
+          vec2 texel = 1.0 / u_imgSize;
+          vec3 c = texture2D(u_tex, uv).rgb;
+          if (amount <= 0.001) return c;
+          vec3 n = texture2D(u_tex, uv + vec2(0.0, -texel.y)).rgb;
+          vec3 s = texture2D(u_tex, uv + vec2(0.0,  texel.y)).rgb;
+          vec3 e = texture2D(u_tex, uv + vec2( texel.x, 0.0)).rgb;
+          vec3 w = texture2D(u_tex, uv + vec2(-texel.x, 0.0)).rgb;
+          vec3 minRGB = min(c, min(min(n, s), min(e, w)));
+          vec3 maxRGB = max(c, max(max(n, s), max(e, w)));
+          vec3 amp = sqrt(clamp(min(minRGB, 1.0 - maxRGB) / max(maxRGB, vec3(0.0001)), 0.0, 1.0));
+          vec3 peakWeight = -1.0 / mix(8.0, 5.0, clamp(amount, 0.0, 1.0));
+          vec3 weight = amp * peakWeight;
+          vec3 sharpened = (c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
+          return clamp(mix(c, sharpened, clamp(amount * 1.45, 0.0, 1.0)), 0.0, 1.0);
+        }
+
+        void main() {
+          vec2 baseUv = toCoverUv(v_uv);
+
+          // Strict face protection on the cat-eared girl (0.70, 0.11)
+          float faceProtect = ellipseMask(baseUv, vec2(0.702, 0.105), vec2(0.055, 0.075), 0.65, 1.15);
+
+          // Foreground subjects: walking girl, white cat, sunlit ledge
+          float girlBody = ellipseMask(baseUv, vec2(0.650, 0.440), vec2(0.185, 0.440), 0.50, 1.08);
+          float whiteCat = ellipseMask(baseUv, vec2(0.290, 0.775), vec2(0.140, 0.165), 0.48, 1.08);
+          float ledgeMask = smoothstep(0.84, 0.90, baseUv.y);
+          float fgMask = clamp(max(max(girlBody, whiteCat), ledgeMask), 0.0, 1.0);
+
+          // 2.5D depth map (distant misty islands -> sparkling golden sea -> foreground ledge, cat & girl)
+          float seaZone = smoothstep(0.24, 0.34, baseUv.y) * (1.0 - ledgeMask);
+          float depth = mix(0.12, 0.32, seaZone);
+          depth = mix(depth, 0.84, fgMask);
+
+          vec2 parallaxShift = u_mouse * vec2(0.0110, 0.0058) * (depth - 0.42);
+
+          // Golden-hour breeze flowing right-to-left across hair, sailor scarf, pleated skirt & tails
+          float t = u_time;
+          float hairFlow  = ellipseMask(baseUv, vec2(0.585, 0.088), vec2(0.125, 0.095), 0.32, 1.06) * (1.0 - faceProtect);
+          float scarfFlow = ellipseMask(baseUv, vec2(0.615, 0.195), vec2(0.055, 0.052), 0.30, 1.05);
+          float skirtFlow = ellipseMask(baseUv, vec2(0.625, 0.445), vec2(0.105, 0.110), 0.32, 1.06);
+          float girlTail  = ellipseMask(baseUv, vec2(0.550, 0.545), vec2(0.065, 0.095), 0.30, 1.05);
+          float catTail   = ellipseMask(baseUv, vec2(0.185, 0.675), vec2(0.048, 0.115), 0.30, 1.05);
+
+          float flowMask = clamp(max(max(hairFlow, scarfFlow), max(skirtFlow, max(girlTail, catTail))), 0.0, 1.0);
+          float w1 = sin(t * 2.25 + baseUv.x * 16.5 + baseUv.y * 6.0);
+          float w2 = sin(t * 3.60 + baseUv.x * 26.0 - 1.2);
+          vec2 windDisp = vec2(
+            (w1 * 0.0018 + w2 * 0.0006),
+            (cos(t * 2.05 + baseUv.x * 14.0) * 0.0024)
+          ) * flowMask * u_breeze;
+
+          // Gentle sunlit shimmering ocean below horizon (strictly behind foreground characters & ledge)
+          float seaBg = seaZone * (1.0 - fgMask * 0.92);
+          float seaWave = sin(t * 1.45 + baseUv.y * 42.0 + baseUv.x * 8.0) * 0.0011 * seaBg;
+
+          vec2 sampleUv = clamp(baseUv + parallaxShift - windDisp + vec2(seaWave, 0.0), vec2(0.001), vec2(0.999));
+          vec3 col = sampleCrisp(sampleUv, u_sharpness);
+
+          // Sunlit golden shimmer dancing across the glittering ocean highlights
+          float luma = dot(col, vec3(0.299, 0.587, 0.114));
+          float seaSparkle = pow(valueNoise(vec2(sampleUv.x * 38.0 + t * 0.45, sampleUv.y * 74.0 - t * 0.85)), 3.0);
+          float glint = seaBg * smoothstep(0.62, 0.96, luma) * seaSparkle;
+          col += vec3(1.00, 0.90, 0.72) * glint * 0.24;
+
+          // Soft warm sunset horizon halo from left
+          vec2 dWarm = (sampleUv - vec2(0.16, 0.36)) / vec2(0.38, 0.28);
+          float warmHalo = exp(-dot(dWarm, dWarm));
+          float breath = 0.58 + 0.42 * sin(t * 0.52);
+          col += vec3(1.00, 0.82, 0.64) * warmHalo * (0.040 * breath);
+
+          vec2 vig = (v_uv - 0.5) * vec2(1.05, 1.02);
+          col *= 1.0 - smoothstep(0.52, 1.04, dot(vig, vig)) * 0.10;
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `;
+
+      function compileShader(type, source) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, source);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          console.error('Shader compile error:', gl.getShaderInfoLog(sh));
+          gl.deleteShader(sh);
+          return null;
+        }
+        return sh;
+      }
+
+      function initWebGL() {
+        if (!gl) return;
+        const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+        const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+        if (!vs || !fs) return;
+        program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+        gl.useProgram(program);
+
+        const posBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+        const posLoc = gl.getAttribLocation(program, 'a_pos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        uniforms = {
+          u_tex: gl.getUniformLocation(program, 'u_tex'),
+          u_resolution: gl.getUniformLocation(program, 'u_resolution'),
+          u_imgSize: gl.getUniformLocation(program, 'u_imgSize'),
+          u_time: gl.getUniformLocation(program, 'u_time'),
+          u_mouse: gl.getUniformLocation(program, 'u_mouse'),
+          u_breeze: gl.getUniformLocation(program, 'u_breeze'),
+          u_zoomSafety: gl.getUniformLocation(program, 'u_zoomSafety'),
+          u_sharpness: gl.getUniformLocation(program, 'u_sharpness'),
+        };
+
+        texture = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([46, 38, 36, 255]));
+
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          if (contextLost) return;
+          CONFIG.imgWidth = img.naturalWidth || 1920;
+          CONFIG.imgHeight = img.naturalHeight || 1080;
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          glReady = true;
+        };
+        img.onerror = () => { if (img.src !== './assets/artwork.jpg') img.src = './assets/artwork.jpg'; };
+        img.src = window.WALLPAPER_ARTWORK_DATA_URL || './assets/artwork.jpg';
+      }
+
+      const mouse = { tx: 0, ty: 0, x: 0, y: 0, nx: 0.5, ny: 0.5, prevNx: 0.5, prevNy: 0.5, vx: 0, vy: 0 };
+      let breezeBoost = 0;
+
+      function handleNormalizedPointer(nx, ny) {
+        const cx = Math.max(0, Math.min(1, Number(nx)));
+        const cy = Math.max(0, Math.min(1, Number(ny)));
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+        mouse.nx = cx; mouse.ny = cy;
+        mouse.tx = (cx - 0.5) * 2.0; mouse.ty = (cy - 0.5) * 2.0;
+      }
+      window.__wallpaperMouseMove = handleNormalizedPointer;
+      window.addEventListener('mousemove', (e) => {
+        handleNormalizedPointer(e.clientX / Math.max(viewW, 1), e.clientY / Math.max(viewH, 1));
+      }, { passive: true });
+
+      // 2D FX (golden-wind): Flowing golden sea-breeze ribbons + sparkling sunlit motes
+      const ribbons = [];
+      const motes = [];
+
+      function initAtmosphere() {
+        ribbons.length = 0;
+        for (let i = 0; i < CONFIG.ribbonCount; i++) {
+          ribbons.push({
+            x: Math.random(), y: 0.08 + Math.random() * 0.72,
+            speed: 0.075 + Math.random() * 0.070,
+            len: 0.14 + Math.random() * 0.14,
+            amp: 8 + Math.random() * 14,
+            phase: Math.random() * Math.PI * 2,
+            alpha: 0.12 + Math.random() * 0.16,
+          });
+        }
+        motes.length = 0;
+        for (let i = 0; i < CONFIG.moteCount; i++) {
+          const depth = 0.25 + Math.random() * 0.75;
+          motes.push({
+            x: Math.random(), y: Math.random() * 0.88,
+            vx: -(0.020 + Math.random() * 0.032) * (0.5 + depth * 0.7),
+            vy: (Math.random() - 0.5) * 0.010,
+            swirlVx: 0, swirlVy: 0, depth,
+            r: 1.1 + depth * 2.1,
+            phase: Math.random() * Math.PI * 2, speed: 1.4 + Math.random() * 2.2,
+          });
+        }
+      }
+
+      function renderAtmosphere(dt, elapsed) {
+        if (!fxCtx) return;
+        fxCtx.clearRect(0, 0, viewW, viewH);
+        const scaleRef = Math.min(viewW, viewH) / 1080;
+        const mxPx = mouse.nx * viewW, myPx = mouse.ny * viewH;
+        const interactR = Math.min(viewW, viewH) * 0.22;
+        const cursorSpeed = Math.min(Math.hypot(mouse.vx, mouse.vy), 2.5);
+
+        // 1. Delicate translucent sea-breeze light ribbons sweeping right-to-left
+        fxCtx.save();
+        fxCtx.globalCompositeOperation = 'screen';
+        fxCtx.lineCap = 'round';
+        for (let i = 0; i < ribbons.length; i++) {
+          const rb = ribbons[i];
+          rb.x -= rb.speed * (1.0 + breezeBoost * 0.35) * dt;
+          if (rb.x < -rb.len - 0.1) {
+            rb.x = 1.12;
+            rb.y = 0.08 + Math.random() * 0.72;
+          }
+          const x0 = rb.x * viewW;
+          const x1 = (rb.x + rb.len) * viewW;
+          const baseY = rb.y * viewH - mouse.y * 16;
+          const env = Math.sin(Math.max(0, Math.min(1, rb.x)) * Math.PI);
+          const a = rb.alpha * Math.max(0.15, env);
+
+          const grad = fxCtx.createLinearGradient(x0, baseY, x1, baseY);
+          grad.addColorStop(0.0, 'rgba(255, 246, 224, 0)');
+          grad.addColorStop(0.45, `rgba(255, 244, 218, ${a.toFixed(3)})`);
+          grad.addColorStop(1.0, 'rgba(255, 232, 198, 0)');
+          fxCtx.strokeStyle = grad;
+          fxCtx.lineWidth = Math.max(1.0, 1.5 * scaleRef);
+
+          fxCtx.beginPath();
+          const steps = 12;
+          for (let s = 0; s <= steps; s++) {
+            const u = s / steps;
+            const px = x0 + (x1 - x0) * u;
+            const py = baseY + Math.sin(u * Math.PI * 2.2 + elapsed * 2.4 + rb.phase) * rb.amp * scaleRef;
+            if (s === 0) fxCtx.moveTo(px, py); else fxCtx.lineTo(px, py);
+          }
+          fxCtx.stroke();
+        }
+        fxCtx.restore();
+
+        // 2. Sparkling golden sunset wind motes reacting to mouse breeze
+        fxCtx.save();
+        fxCtx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < motes.length; i++) {
+          const m = motes[i];
+          const pxOff = mouse.x * 30 * m.depth;
+          const pyOff = mouse.y * 18 * m.depth;
+          const curPx = m.x * viewW - pxOff;
+          const curPy = m.y * viewH - pyOff;
+
+          const dx = curPx - mxPx, dy = curPy - myPx;
+          const dist = Math.hypot(dx, dy);
+          if (dist < interactR && dist > 1) {
+            const inf = Math.pow(1 - dist / interactR, 1.6) * (0.45 + m.depth * 0.75);
+            const nx = dx / dist, ny = dy / dist;
+            const swirl = (0.04 + cursorSpeed * 0.22) * inf;
+            m.swirlVx += (mouse.vx * 0.42 * inf + (-ny * swirl + nx * 0.025 * inf)) * dt * 2.4;
+            m.swirlVy += (mouse.vy * 0.42 * inf + ( nx * swirl + ny * 0.025 * inf)) * dt * 2.4;
+          }
+
+          const damp = Math.exp(-2.4 * dt);
+          m.swirlVx *= damp; m.swirlVy *= damp;
+          m.x += (m.vx + Math.sin(elapsed * 1.1 + m.phase) * 0.008 + m.swirlVx) * dt;
+          m.y += (m.vy + Math.cos(elapsed * 0.9 + m.phase) * 0.006 + m.swirlVy) * dt;
+          if (m.x < -0.05) { m.x = 1.05; m.y = Math.random() * 0.86; }
+          if (m.x > 1.06) m.x = -0.04;
+          if (m.y < -0.04) m.y = 0.88; if (m.y > 0.94) m.y = 0.04;
+
+          const drawX = m.x * viewW - pxOff;
+          const drawY = m.y * viewH - pyOff;
+          const tw = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(elapsed * m.speed + m.phase));
+          const rad = m.r * 3.0 * scaleRef;
+          const a = (0.34 + m.depth * 0.36) * tw;
+
+          const grad = fxCtx.createRadialGradient(drawX, drawY, 0, drawX, drawY, rad);
+          grad.addColorStop(0, `rgba(255, 252, 236, ${a.toFixed(3)})`);
+          grad.addColorStop(0.45, `rgba(255, 222, 168, ${(a * 0.50).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(255, 200, 140, 0)');
+          fxCtx.fillStyle = grad;
+          fxCtx.beginPath();
+          fxCtx.arc(drawX, drawY, rad, 0, Math.PI * 2);
+          fxCtx.fill();
+        }
+        fxCtx.restore();
+      }
+
+      function resize() {
+        viewW = window.innerWidth || 1920;
+        viewH = window.innerHeight || 1080;
+        dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+        const cw = Math.max(1, Math.round(viewW * dpr));
+        const ch = Math.max(1, Math.round(viewH * dpr));
+        glCanvas.width = cw; glCanvas.height = ch;
+        fxCanvas.width = cw; fxCanvas.height = ch;
+        if (fxCtx) fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (gl && !contextLost) gl.viewport(0, 0, cw, ch);
+      }
+      window.addEventListener('resize', resize, { passive: true });
+
+      let pausedByHost = false, rafId = null, elapsed = 0, lastFrameTime = performance.now();
+      const frameMinMs = 1000 / CONFIG.targetFPS;
+
+      function resumeLoopIfActive() {
+        if (!pausedByHost && !document.hidden && rafId === null) {
+          lastFrameTime = performance.now();
+          rafId = requestAnimationFrame(tick);
+        }
+      }
+      window.__wallpaperSetPaused = (paused) => {
+        pausedByHost = Boolean(paused);
+        if (pausedByHost && rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+        else resumeLoopIfActive();
+      };
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+        else resumeLoopIfActive();
+      });
+
+      function tick(now) {
+        if (pausedByHost || document.hidden) { rafId = null; return; }
+        rafId = requestAnimationFrame(tick);
+        const rawMs = now - lastFrameTime;
+        if (rawMs < frameMinMs * 0.85) return;
+        lastFrameTime = now;
+        const dt = Math.min(rawMs / 1000, 0.04);
+        elapsed += dt;
+
+        const lerpAlpha = 1.0 - Math.exp(-CONFIG.parallaxDamping * dt);
+        mouse.x += (mouse.tx - mouse.x) * lerpAlpha;
+        mouse.y += (mouse.ty - mouse.y) * lerpAlpha;
+
+        const rawVx = (mouse.nx - mouse.prevNx) / Math.max(dt, 0.004);
+        const rawVy = (mouse.ny - mouse.prevNy) / Math.max(dt, 0.004);
+        mouse.prevNx = mouse.nx; mouse.prevNy = mouse.ny;
+        const velDecay = 1.0 - Math.exp(-7.5 * dt);
+        mouse.vx += (rawVx - mouse.vx) * velDecay;
+        mouse.vy += (rawVy - mouse.vy) * velDecay;
+        const speed = Math.min(Math.hypot(mouse.vx, mouse.vy), 2.5);
+        breezeBoost += (speed * 0.35 - breezeBoost) * (1.0 - Math.exp(-4.0 * dt));
+
+        if (gl && glReady && !contextLost && program && uniforms) {
+          gl.useProgram(program);
+          gl.uniform1i(uniforms.u_tex, 0);
+          gl.uniform2f(uniforms.u_resolution, glCanvas.width, glCanvas.height);
+          gl.uniform2f(uniforms.u_imgSize, CONFIG.imgWidth, CONFIG.imgHeight);
+          gl.uniform1f(uniforms.u_time, elapsed);
+          gl.uniform2f(uniforms.u_mouse, mouse.x, mouse.y);
+          gl.uniform1f(uniforms.u_breeze, 1.0 + breezeBoost);
+          gl.uniform1f(uniforms.u_zoomSafety, CONFIG.zoomSafety);
+          gl.uniform1f(uniforms.u_sharpness, CONFIG.casSharpness);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+        renderAtmosphere(dt, elapsed);
+      }
+
+      initAtmosphere(); initWebGL(); resize();
+      rafId = requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

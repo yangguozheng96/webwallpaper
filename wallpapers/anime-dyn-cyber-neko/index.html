@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>帅气动漫 · 赛博青粉猫耳</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #080b12;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", sans-serif;
+    }
+
+    #gl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      background: #080b12 url('./assets/artwork.jpg') center / cover no-repeat;
+    }
+
+    #fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      pointer-events: none;
+    }
+
+    #clock-hud {
+      position: fixed;
+      left: 44px;
+      bottom: 38px;
+      pointer-events: none;
+      color: rgba(240, 252, 255, 0.96);
+      text-shadow:
+        0 2px 24px rgba(0, 180, 255, 0.45),
+        0 0 12px rgba(255, 42, 148, 0.35);
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    #clock-tag {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: rgba(82, 242, 255, 0.94);
+      margin-bottom: 6px;
+    }
+
+    #clock-time {
+      font-size: clamp(44px, 4.4vw, 68px);
+      font-weight: 200;
+      letter-spacing: -0.025em;
+      line-height: 1.02;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #clock-date {
+      margin-top: 6px;
+      padding-left: 3px;
+      font-size: clamp(12px, 1.0vw, 14px);
+      font-weight: 400;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(255, 118, 198, 0.92);
+      -webkit-font-smoothing: antialiased;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <canvas id="fx-canvas"></canvas>
+
+  <div id="clock-hud" class="hidden" aria-hidden="true">
+    <div id="clock-tag">CYBER NEKO · CYAN / MAGENTA</div>
+    <div id="clock-time">--:--</div>
+    <div id="clock-date">---</div>
+  </div>
+
+  <script src="./assets/artwork-data.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const CONFIG = {
+        showHUD: false,
+        targetFPS: 60,
+        maxDPR: 2.0,
+        zoomSafety: 1.028,
+        casSharpness: 0.34,
+        imgWidth: 3840,
+        imgHeight: 2160,
+        parallaxDamping: 5.5,
+        sparkCount: 54,
+        streakCount: 16,
+      };
+
+      const glCanvas = document.getElementById('gl-canvas');
+      const fxCanvas = document.getElementById('fx-canvas');
+      const fxCtx = fxCanvas.getContext('2d', { alpha: true });
+      const hudEl = document.getElementById('clock-hud');
+      const timeEl = document.getElementById('clock-time');
+      const dateEl = document.getElementById('clock-date');
+
+      const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      let lastMinuteKey = '';
+
+      function syncHudVisibility() {
+        hudEl.classList.toggle('hidden', !CONFIG.showHUD);
+      }
+      syncHudVisibility();
+
+      function updateClock(force) {
+        if (!CONFIG.showHUD && !force) return;
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const key = hh + ':' + mm + ':' + now.getDate();
+        if (!force && key === lastMinuteKey) return;
+        lastMinuteKey = key;
+        timeEl.textContent = hh + ':' + mm;
+        dateEl.textContent = WEEKDAYS[now.getDay()] + ' · ' + MONTHS[now.getMonth()] + ' ' + now.getDate();
+      }
+      updateClock(false);
+      setInterval(() => updateClock(false), 1000);
+
+      window.__wallpaperSetShowClock = (show) => {
+        CONFIG.showHUD = Boolean(show);
+        syncHudVisibility();
+        if (CONFIG.showHUD) updateClock(true);
+      };
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'h' || e.key === 'H') {
+          window.__wallpaperSetShowClock(!CONFIG.showHUD);
+        }
+      });
+
+      const gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        preserveDrawingBuffer: true,
+        powerPreference: 'default',
+      });
+
+      let glReady = false;
+      let contextLost = false;
+      let program = null;
+      let texture = null;
+      let uniforms = null;
+
+      glCanvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        contextLost = true;
+      }, false);
+
+      glCanvas.addEventListener('webglcontextrestored', () => {
+        contextLost = false;
+        initWebGL();
+      }, false);
+
+      const VERT_SRC = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      const FRAG_SRC = `
+        precision highp float;
+
+        uniform sampler2D u_tex;
+        uniform vec2 u_resolution;
+        uniform vec2 u_imgSize;
+        uniform float u_time;
+        uniform vec2 u_mouse;
+        uniform float u_breeze;
+        uniform float u_zoomSafety;
+        uniform float u_sharpness;
+
+        varying vec2 v_uv;
+
+        float ellipseMask(vec2 p, vec2 c, vec2 r, float inner, float outer) {
+          float d = length((p - c) / r);
+          return 1.0 - smoothstep(inner, outer, d);
+        }
+
+        vec2 toCoverUv(vec2 screenUv) {
+          float screenAspect = u_resolution.x / max(u_resolution.y, 1.0);
+          float imgAspect = u_imgSize.x / max(u_imgSize.y, 1.0);
+          vec2 centered = screenUv - 0.5;
+          if (screenAspect > imgAspect) {
+            centered.y *= imgAspect / screenAspect;
+          } else {
+            centered.x *= screenAspect / imgAspect;
+          }
+          centered /= u_zoomSafety;
+          return centered + 0.5;
+        }
+
+        vec3 sampleCrisp(vec2 uv, float amount) {
+          vec2 texel = 1.0 / u_imgSize;
+          vec3 c = texture2D(u_tex, uv).rgb;
+          if (amount <= 0.001) return c;
+          vec3 n = texture2D(u_tex, uv + vec2(0.0, -texel.y)).rgb;
+          vec3 s = texture2D(u_tex, uv + vec2(0.0,  texel.y)).rgb;
+          vec3 e = texture2D(u_tex, uv + vec2( texel.x, 0.0)).rgb;
+          vec3 w = texture2D(u_tex, uv + vec2(-texel.x, 0.0)).rgb;
+          vec3 minRGB = min(c, min(min(n, s), min(e, w)));
+          vec3 maxRGB = max(c, max(max(n, s), max(e, w)));
+          vec3 amp = sqrt(clamp(min(minRGB, 1.0 - maxRGB) / max(maxRGB, vec3(0.0001)), 0.0, 1.0));
+          vec3 weight = amp * (-1.0 / mix(8.0, 5.0, clamp(amount, 0.0, 1.0)));
+          vec3 sharpened = (c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
+          return clamp(mix(c, sharpened, clamp(amount * 1.45, 0.0, 1.0)), 0.0, 1.0);
+        }
+
+        void main() {
+          vec2 baseUv = toCoverUv(v_uv);
+          float t = u_time;
+
+          // Calibrated Cyber Neko silhouette (ears, face, hair, hoodie) vs cyber backdrop
+          float faceProtect = ellipseMask(baseUv, vec2(0.452, 0.415), vec2(0.078, 0.095), 0.54, 1.12);
+          float charBody = ellipseMask(baseUv, vec2(0.485, 0.620), vec2(0.165, 0.440), 0.44, 1.08);
+          float earsMask = ellipseMask(baseUv, vec2(0.465, 0.175), vec2(0.115, 0.115), 0.35, 1.08);
+          float hairTail = ellipseMask(baseUv, vec2(0.655, 0.800), vec2(0.145, 0.240), 0.28, 1.08);
+          float charMask = clamp(max(faceProtect, max(charBody, max(earsMask, hairTail))), 0.0, 1.0);
+
+          float depth = 0.16;
+          depth = mix(depth, 0.78, charMask);
+
+          vec2 parallaxShift = u_mouse * vec2(0.0125, 0.0070) * (depth - 0.45);
+
+          // Cyber hair strands swaying in neon-lit alley breeze
+          float hairLeft = ellipseMask(baseUv, vec2(0.345, 0.640), vec2(0.068, 0.220), 0.28, 1.08);
+          float hairFlow = clamp(max(hairTail, hairLeft), 0.0, 1.0) * (1.0 - faceProtect);
+          float w1 = sin(t * 1.75 + baseUv.y * 10.5 + baseUv.x * 8.0);
+          float w2 = cos(t * 2.55 - baseUv.x * 14.0);
+          vec2 hairSway = vec2(w1 * 0.0020 + w2 * 0.0006, w2 * 0.0010) * hairFlow * u_breeze;
+
+          // Subtle poised breathing on dark cyber hoodie
+          float breathMask = ellipseMask(baseUv, vec2(0.485, 0.800), vec2(0.130, 0.160), 0.35, 1.05) * (1.0 - faceProtect);
+          vec2 breathShift = vec2(0.0, sin(t * 1.28) * 0.0028) * breathMask;
+
+          vec2 sampleUv = clamp(baseUv + parallaxShift - hairSway - breathShift, vec2(0.001), vec2(0.999));
+          vec3 col = sampleCrisp(sampleUv, u_sharpness);
+
+          // Cyber voltage flicker on left holographic signage & right cyan light wall
+          float luma = dot(col, vec3(0.299, 0.587, 0.114));
+          float leftConsole = ellipseMask(sampleUv, vec2(0.205, 0.610), vec2(0.095, 0.340), 0.30, 1.12);
+          float rightNeon = ellipseMask(sampleUv, vec2(0.790, 0.480), vec2(0.240, 0.480), 0.20, 1.12) * (1.0 - charMask * 0.82);
+
+          float dipCycle = fract(t * 0.22 + 0.19);
+          float flicker = 1.0 - 0.24 * exp(-pow((dipCycle - 0.50) * 48.0, 2.0))
+                              - 0.14 * exp(-pow((dipCycle - 0.53) * 62.0, 2.0));
+          float buzzCyan = 0.82 + 0.18 * sin(t * 2.1 + 0.4);
+          float buzzPink = 0.80 + 0.20 * sin(t * 1.65 + 2.0);
+
+          col *= mix(1.0, flicker, leftConsole * 0.45);
+          col += vec3(0.14, 0.86, 1.00) * leftConsole * smoothstep(0.32, 0.88, luma) * (0.12 * flicker);
+          col += vec3(0.18, 0.88, 1.00) * rightNeon * smoothstep(0.45, 0.96, luma) * (0.055 * buzzCyan);
+
+          // Electric magenta hair-underlight & crimson eye energy pulse
+          float magentaHue = smoothstep(0.24, 0.65, col.r - col.g * 0.72);
+          col += vec3(1.00, 0.16, 0.56) * charMask * magentaHue * (0.055 + 0.065 * buzzPink);
+
+          vec2 vig = (v_uv - 0.5) * vec2(1.06, 1.03);
+          col *= 1.0 - smoothstep(0.50, 1.08, dot(vig, vig)) * 0.14;
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `;
+
+      function compileShader(type, source) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, source);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          console.error('Shader error:', gl.getShaderInfoLog(sh));
+          gl.deleteShader(sh);
+          return null;
+        }
+        return sh;
+      }
+
+      function initWebGL() {
+        if (!gl) return;
+        const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+        const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+        if (!vs || !fs) return;
+        program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+        gl.useProgram(program);
+
+        const posBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+        const posLoc = gl.getAttribLocation(program, 'a_pos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        uniforms = {
+          u_tex: gl.getUniformLocation(program, 'u_tex'),
+          u_resolution: gl.getUniformLocation(program, 'u_resolution'),
+          u_imgSize: gl.getUniformLocation(program, 'u_imgSize'),
+          u_time: gl.getUniformLocation(program, 'u_time'),
+          u_mouse: gl.getUniformLocation(program, 'u_mouse'),
+          u_breeze: gl.getUniformLocation(program, 'u_breeze'),
+          u_zoomSafety: gl.getUniformLocation(program, 'u_zoomSafety'),
+          u_sharpness: gl.getUniformLocation(program, 'u_sharpness'),
+        };
+
+        texture = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([8, 18, 28, 255]));
+
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          if (contextLost) return;
+          CONFIG.imgWidth = img.naturalWidth || 3840;
+          CONFIG.imgHeight = img.naturalHeight || 2160;
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          glReady = true;
+        };
+        img.onerror = () => {
+          if (img.src !== './assets/artwork.jpg') img.src = './assets/artwork.jpg';
+        };
+        img.src = window.WALLPAPER_ARTWORK_DATA_URL || './assets/artwork.jpg';
+      }
+
+      let viewW = window.innerWidth || 1920;
+      let viewH = window.innerHeight || 1080;
+      let dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+      const mouse = { tx: 0, ty: 0, x: 0, y: 0, nx: 0.5, ny: 0.5, prevNx: 0.5, prevNy: 0.5, vx: 0, vy: 0 };
+      let breezeBoost = 0;
+
+      function clamp01(v) {
+        return Math.max(0, Math.min(1, v));
+      }
+
+      function handlePointer(nx, ny) {
+        const cx = clamp01(Number(nx));
+        const cy = clamp01(Number(ny));
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+        mouse.nx = cx;
+        mouse.ny = cy;
+        mouse.tx = (cx - 0.5) * 2.0;
+        mouse.ty = (cy - 0.5) * 2.0;
+      }
+
+      window.__wallpaperMouseMove = handlePointer;
+      window.addEventListener('mousemove', (e) => {
+        handlePointer(e.clientX / Math.max(viewW, 1), e.clientY / Math.max(viewH, 1));
+      }, { passive: true });
+
+      // -----------------------------------------------------------------------
+      // Canvas2D Cyber-Neon FX: Electric Cyan/Magenta Data Motes + Light Beams + Flick Sparks
+      // -----------------------------------------------------------------------
+      const CYBER_COLORS = [
+        [54, 240, 255],  // electric cyan
+        [255, 42, 152],  // hot neon magenta
+        [152, 248, 255], // icy hologram white-cyan
+        [255, 118, 206], // neon rose
+      ];
+
+      const sparks = Array.from({ length: CONFIG.sparkCount }, () => {
+        const depth = 0.25 + Math.random() * 0.75;
+        return {
+          x: Math.random(),
+          y: Math.random(),
+          vx: (Math.random() - 0.5) * 0.014,
+          vy: -(0.014 + depth * 0.028),
+          swirlVx: 0,
+          swirlVy: 0,
+          depth,
+          size: 1.4 + depth * 2.6,
+          phase: Math.random() * Math.PI * 2,
+          speed: 1.8 + Math.random() * 2.8,
+          col: CYBER_COLORS[Math.floor(Math.random() * CYBER_COLORS.length)],
+          rect: Math.random() < 0.42,
+        };
+      });
+
+      const streaks = Array.from({ length: CONFIG.streakCount }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        vy: -(0.09 + Math.random() * 0.14),
+        len: 28 + Math.random() * 58,
+        alpha: 0.12 + Math.random() * 0.22,
+        col: Math.random() < 0.55 ? [54, 240, 255] : [255, 42, 152],
+      }));
+
+      const flickSparks = [];
+
+      function spawnFlickSparks(nx, ny, vx, vy) {
+        const count = Math.min(4, Math.floor(Math.hypot(vx, vy) * 2.2));
+        for (let i = 0; i < count; i++) {
+          if (flickSparks.length > 36) break;
+          const col = Math.random() < 0.5 ? [54, 240, 255] : [255, 42, 152];
+          flickSparks.push({
+            x: nx + (Math.random() - 0.5) * 0.015,
+            y: ny + (Math.random() - 0.5) * 0.015,
+            vx: vx * 0.22 + (Math.random() - 0.5) * 0.16,
+            vy: vy * 0.22 + (Math.random() - 0.5) * 0.16,
+            age: 0,
+            life: 0.36 + Math.random() * 0.30,
+            col,
+          });
+        }
+      }
+
+      function renderFX(dt, elapsed) {
+        if (!fxCtx) return;
+        fxCtx.clearRect(0, 0, viewW, viewH);
+        const scaleRef = Math.min(viewW, viewH) / 1080;
+        const mxPx = mouse.nx * viewW;
+        const myPx = mouse.ny * viewH;
+        const interactR = Math.min(viewW, viewH) * 0.22;
+
+        fxCtx.save();
+        fxCtx.globalCompositeOperation = 'lighter';
+
+        // 1. Sleek Vertical Cyber Data Light Streaks
+        fxCtx.lineCap = 'round';
+        for (let i = 0; i < streaks.length; i++) {
+          const st = streaks[i];
+          st.y += st.vy * dt;
+          if (st.y < -0.15) {
+            st.y = 1.12;
+            st.x = Math.random();
+          }
+          const px = (st.x - mouse.x * 0.010) * viewW;
+          const py = (st.y - mouse.y * 0.006) * viewH;
+          const len = st.len * scaleRef;
+          const grad = fxCtx.createLinearGradient(px, py, px, py + len);
+          grad.addColorStop(0, `rgba(${st.col[0]},${st.col[1]},${st.col[2]},${st.alpha.toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${st.col[0]},${st.col[1]},${st.col[2]},0)`);
+          fxCtx.strokeStyle = grad;
+          fxCtx.lineWidth = Math.max(0.8, 1.3 * scaleRef);
+          fxCtx.beginPath();
+          fxCtx.moveTo(px, py);
+          fxCtx.lineTo(px, py + len);
+          fxCtx.stroke();
+        }
+
+        // 2. Floating Neon Cyan & Hot-Magenta Cyber Motes
+        for (let i = 0; i < sparks.length; i++) {
+          const sp = sparks[i];
+          const px = (sp.x - mouse.x * 0.018 * sp.depth) * viewW;
+          const py = (sp.y - mouse.y * 0.010 * sp.depth) * viewH;
+          const dx = px - mxPx;
+          const dy = py - myPx;
+          const dist = Math.hypot(dx, dy);
+          if (dist < interactR && dist > 1) {
+            const inf = Math.pow(1 - dist / interactR, 1.5);
+            sp.swirlVx += (mouse.vx * 0.42 + (dx / dist) * 0.08) * inf * dt * 2.5;
+            sp.swirlVy += (mouse.vy * 0.42 + (dy / dist) * 0.08) * inf * dt * 2.5;
+          }
+          const damp = Math.exp(-2.4 * dt);
+          sp.swirlVx *= damp;
+          sp.swirlVy *= damp;
+          sp.x += (sp.vx + Math.sin(elapsed * 1.1 + sp.phase) * 0.006 + sp.swirlVx) * dt;
+          sp.y += (sp.vy + sp.swirlVy) * dt;
+
+          if (sp.y < -0.05) { sp.y = 1.05; sp.x = Math.random(); }
+          if (sp.x < -0.05) sp.x = 1.05;
+          if (sp.x > 1.05) sp.x = -0.05;
+
+          const drawX = (sp.x - mouse.x * 0.018 * sp.depth) * viewW;
+          const drawY = (sp.y - mouse.y * 0.010 * sp.depth) * viewH;
+          const pulse = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * sp.speed + sp.phase), 1.5);
+          const rad = sp.size * (1.8 + pulse * 1.4) * scaleRef;
+          const alpha = (0.28 + sp.depth * 0.48) * pulse;
+
+          const grad = fxCtx.createRadialGradient(drawX, drawY, 0, drawX, drawY, rad * 2.2);
+          grad.addColorStop(0, `rgba(255,255,255,${Math.min(1, alpha * 1.1).toFixed(3)})`);
+          grad.addColorStop(0.38, `rgba(${sp.col[0]},${sp.col[1]},${sp.col[2]},${(alpha * 0.72).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${sp.col[0]},${sp.col[1]},${sp.col[2]},0)`);
+          fxCtx.fillStyle = grad;
+          fxCtx.beginPath();
+          fxCtx.arc(drawX, drawY, rad * 2.2, 0, Math.PI * 2);
+          fxCtx.fill();
+
+          if (sp.rect) {
+            const s = Math.max(1.2, sp.size * 0.85 * scaleRef);
+            fxCtx.fillStyle = `rgba(${sp.col[0]},${sp.col[1]},${sp.col[2]},${alpha.toFixed(3)})`;
+            fxCtx.fillRect(drawX - s * 0.5, drawY - s * 0.5, s, s);
+          }
+        }
+
+        // 3. Interactive Cursor Electric Flick Sparks
+        for (let i = flickSparks.length - 1; i >= 0; i--) {
+          const fs = flickSparks[i];
+          fs.age += dt;
+          fs.x += fs.vx * dt;
+          fs.y += fs.vy * dt;
+          fs.vx *= Math.exp(-3.5 * dt);
+          fs.vy *= Math.exp(-3.5 * dt);
+          if (fs.age >= fs.life) {
+            flickSparks.splice(i, 1);
+            continue;
+          }
+          const k = 1 - fs.age / fs.life;
+          const hx = fs.x * viewW;
+          const hy = fs.y * viewH;
+          const tx = (fs.x - fs.vx * 0.045) * viewW;
+          const ty = (fs.y - fs.vy * 0.045) * viewH;
+          fxCtx.strokeStyle = `rgba(${fs.col[0]},${fs.col[1]},${fs.col[2]},${(k * 0.85).toFixed(3)})`;
+          fxCtx.lineWidth = Math.max(1.0, 2.0 * k * scaleRef);
+          fxCtx.beginPath();
+          fxCtx.moveTo(hx, hy);
+          fxCtx.lineTo(tx, ty);
+          fxCtx.stroke();
+        }
+
+        fxCtx.restore();
+      }
+
+      function resize() {
+        viewW = Math.max(window.innerWidth || 1920, 1);
+        viewH = Math.max(window.innerHeight || 1080, 1);
+        dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+        const cw = Math.round(viewW * dpr);
+        const ch = Math.round(viewH * dpr);
+        glCanvas.width = cw;
+        glCanvas.height = ch;
+        fxCanvas.width = cw;
+        fxCanvas.height = ch;
+        if (fxCtx) fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (gl && !contextLost) gl.viewport(0, 0, cw, ch);
+      }
+      window.addEventListener('resize', resize, { passive: true });
+
+      let pausedByHost = false;
+      let rafId = null;
+      let elapsed = 0;
+      let lastFrameTime = performance.now();
+      const frameMinMs = 1000 / CONFIG.targetFPS;
+
+      function resumeLoop() {
+        if (!pausedByHost && !document.hidden && rafId === null) {
+          lastFrameTime = performance.now();
+          rafId = requestAnimationFrame(tick);
+        }
+      }
+
+      window.__wallpaperSetPaused = (paused) => {
+        pausedByHost = Boolean(paused);
+        if (pausedByHost && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        } else {
+          resumeLoop();
+        }
+      };
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        } else {
+          resumeLoop();
+        }
+      });
+
+      function tick(now) {
+        if (pausedByHost || document.hidden) {
+          rafId = null;
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+
+        const rawMs = now - lastFrameTime;
+        if (rawMs < frameMinMs * 0.85) return;
+        lastFrameTime = now;
+
+        const dt = Math.min(rawMs / 1000, 0.04);
+        elapsed += dt;
+
+        const lerpAlpha = 1.0 - Math.exp(-CONFIG.parallaxDamping * dt);
+        mouse.x += (mouse.tx - mouse.x) * lerpAlpha;
+        mouse.y += (mouse.ty - mouse.y) * lerpAlpha;
+
+        const dvx = (mouse.nx - mouse.prevNx) / Math.max(dt, 0.008);
+        const dvy = (mouse.ny - mouse.prevNy) / Math.max(dt, 0.008);
+        mouse.prevNx = mouse.nx;
+        mouse.prevNy = mouse.ny;
+        const vBlend = 1.0 - Math.exp(-10.0 * dt);
+        mouse.vx += (dvx - mouse.vx) * vBlend;
+        mouse.vy += (dvy - mouse.vy) * vBlend;
+
+        const speed = Math.min(Math.hypot(mouse.vx, mouse.vy), 3.2);
+        if (speed > 0.72) {
+          spawnFlickSparks(mouse.nx, mouse.ny, mouse.vx, mouse.vy);
+        }
+        breezeBoost += (Math.min(0.85, speed * 0.28) - breezeBoost) * (1.0 - Math.exp(-3.4 * dt));
+
+        if (gl && program && glReady && !contextLost) {
+          gl.useProgram(program);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.uniform1i(uniforms.u_tex, 0);
+          gl.uniform2f(uniforms.u_resolution, glCanvas.width, glCanvas.height);
+          gl.uniform2f(uniforms.u_imgSize, CONFIG.imgWidth, CONFIG.imgHeight);
+          gl.uniform1f(uniforms.u_time, elapsed);
+          gl.uniform2f(uniforms.u_mouse, mouse.x, mouse.y);
+          gl.uniform1f(uniforms.u_breeze, 1.0 + breezeBoost);
+          gl.uniform1f(uniforms.u_zoomSafety, CONFIG.zoomSafety);
+          gl.uniform1f(uniforms.u_sharpness, CONFIG.casSharpness);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+
+        renderFX(dt, elapsed);
+      }
+
+      resize();
+      initWebGL();
+      resumeLoop();
+    })();
+  </script>
+</body>
+</html>
