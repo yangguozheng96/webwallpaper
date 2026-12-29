@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>可爱动漫 · 雨滴紫花清眸</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden; background: #080b12;
+      user-select: none; -webkit-user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
+    }
+    #gl-canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
+      background: #080b12 url('./assets/artwork.jpg') center / cover no-repeat;
+    }
+    #fx-canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; pointer-events: none;
+    }
+    #clock-hud {
+      position: fixed; left: 44px; bottom: 38px; pointer-events: none;
+      color: rgba(250, 246, 255, 0.95);
+      text-shadow: 0 2px 22px rgba(34, 28, 62, 0.52), 0 1px 4px rgba(34, 28, 62, 0.34);
+      transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #clock-hud.hidden { display: none; opacity: 0; transform: translateY(6px); }
+    #clock-time {
+      font-size: clamp(44px, 4.4vw, 68px); font-weight: 200; letter-spacing: -0.025em;
+      line-height: 1.02; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+    }
+    #clock-date {
+      margin-top: 6px; padding-left: 3px; font-size: clamp(12px, 1.0vw, 14px);
+      font-weight: 400; letter-spacing: 0.14em; text-transform: uppercase;
+      color: rgba(218, 210, 255, 0.88); -webkit-font-smoothing: antialiased;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <canvas id="fx-canvas"></canvas>
+  <div id="clock-hud" class="hidden" aria-hidden="true">
+    <div id="clock-time">--:--</div>
+    <div id="clock-date">---</div>
+  </div>
+
+  <script src="./assets/artwork-data.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const CONFIG = {
+        showHUD: false,
+        targetFPS: 60,
+        maxDPR: 2.0,
+        zoomSafety: 1.028,
+        casSharpness: 0.34,
+        imgWidth: 2508,
+        imgHeight: 1411,
+        parallaxDamping: 5.2,
+        dropletCount: 38,
+        petalCount: 22,
+      };
+
+      const glCanvas = document.getElementById('gl-canvas');
+      const fxCanvas = document.getElementById('fx-canvas');
+      const fxCtx = fxCanvas.getContext('2d', { alpha: true });
+      const hudEl = document.getElementById('clock-hud');
+      const timeEl = document.getElementById('clock-time');
+      const dateEl = document.getElementById('clock-date');
+
+      const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      let lastMinuteKey = '';
+
+      function syncHudVisibility() { hudEl.classList.toggle('hidden', !CONFIG.showHUD); }
+      syncHudVisibility();
+
+      function updateClock(force) {
+        if (!CONFIG.showHUD && !force) return;
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const key = hh + ':' + mm + ':' + now.getDate();
+        if (!force && key === lastMinuteKey) return;
+        lastMinuteKey = key;
+        timeEl.textContent = hh + ':' + mm;
+        dateEl.textContent = WEEKDAYS[now.getDay()] + ' \u00b7 ' + MONTHS[now.getMonth()] + ' ' + now.getDate();
+      }
+      updateClock();
+      setInterval(updateClock, 1000);
+
+      window.__wallpaperSetShowClock = (show) => {
+        CONFIG.showHUD = Boolean(show);
+        syncHudVisibility();
+        if (CONFIG.showHUD) updateClock(true);
+      };
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'h' || e.key === 'H') window.__wallpaperSetShowClock(!CONFIG.showHUD);
+      });
+
+      let viewW = window.innerWidth || 1920;
+      let viewH = window.innerHeight || 1080;
+      let dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+
+      const gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        preserveDrawingBuffer: true,
+        powerPreference: 'default',
+      });
+
+      let glReady = false, contextLost = false, program = null, texture = null, uniforms = null;
+      glCanvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); contextLost = true; }, false);
+      glCanvas.addEventListener('webglcontextrestored', () => { contextLost = false; initWebGL(); }, false);
+
+      const VERT_SRC = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      const FRAG_SRC = `
+        precision highp float;
+
+        uniform sampler2D u_tex;
+        uniform vec2 u_resolution;
+        uniform vec2 u_imgSize;
+        uniform float u_time;
+        uniform vec2 u_mouse;
+        uniform float u_breeze;
+        uniform float u_zoomSafety;
+        uniform float u_sharpness;
+
+        varying vec2 v_uv;
+
+        float ellipseMask(vec2 p, vec2 c, vec2 r, float inner, float outer) {
+          float d = length((p - c) / r);
+          return 1.0 - smoothstep(inner, outer, d);
+        }
+
+        vec2 toCoverUv(vec2 screenUv) {
+          float screenAspect = u_resolution.x / max(u_resolution.y, 1.0);
+          float imgAspect = u_imgSize.x / max(u_imgSize.y, 1.0);
+          vec2 centered = screenUv - 0.5;
+          if (screenAspect > imgAspect) centered.y *= imgAspect / screenAspect;
+          else centered.x *= screenAspect / imgAspect;
+          centered /= u_zoomSafety;
+          return centered + 0.5;
+        }
+
+        vec3 sampleCrisp(vec2 uv, float amount) {
+          vec2 texel = 1.0 / u_imgSize;
+          vec3 c = texture2D(u_tex, uv).rgb;
+          if (amount <= 0.001) return c;
+          vec3 n = texture2D(u_tex, uv + vec2(0.0, -texel.y)).rgb;
+          vec3 s = texture2D(u_tex, uv + vec2(0.0,  texel.y)).rgb;
+          vec3 e = texture2D(u_tex, uv + vec2( texel.x, 0.0)).rgb;
+          vec3 w = texture2D(u_tex, uv + vec2(-texel.x, 0.0)).rgb;
+          vec3 minRGB = min(c, min(min(n, s), min(e, w)));
+          vec3 maxRGB = max(c, max(max(n, s), max(e, w)));
+          vec3 amp = sqrt(clamp(min(minRGB, 1.0 - maxRGB) / max(maxRGB, vec3(0.0001)), 0.0, 1.0));
+          vec3 peakWeight = -1.0 / mix(8.0, 5.0, clamp(amount, 0.0, 1.0));
+          vec3 weight = amp * peakWeight;
+          vec3 sharpened = (c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
+          return clamp(mix(c, sharpened, clamp(amount * 1.45, 0.0, 1.0)), 0.0, 1.0);
+        }
+
+        void main() {
+          vec2 baseUv = toCoverUv(v_uv);
+
+          // Strict central face & sapphire water-eyes protection
+          float faceProtect = ellipseMask(baseUv, vec2(0.495, 0.580), vec2(0.265, 0.345), 0.68, 1.15);
+
+          // Wind-blown outer navy hair strands framing left & right edges
+          float hairLeft  = ellipseMask(baseUv, vec2(0.115, 0.455), vec2(0.165, 0.485), 0.32, 1.08) * (1.0 - faceProtect);
+          float hairRight = ellipseMask(baseUv, vec2(0.885, 0.455), vec2(0.165, 0.485), 0.32, 1.08) * (1.0 - faceProtect);
+          float hairEdge  = clamp(max(hairLeft, hairRight), 0.0, 1.0);
+
+          // 2.5D close-up depth (bright white outer space -> fluttering outer hair -> close central face)
+          float headDepth = ellipseMask(baseUv, vec2(0.495, 0.480), vec2(0.365, 0.495), 0.42, 1.08);
+          float depth = mix(0.16, 0.78, headDepth);
+          depth = mix(depth, 0.90, hairEdge * 0.55);
+
+          vec2 parallaxShift = u_mouse * vec2(0.0086, 0.0052) * (depth - 0.42);
+
+          // Gentle rain-breeze fluttering on outer hair curls
+          float t = u_time;
+          float h1 = sin(t * 1.62 + baseUv.y * 10.5 + baseUv.x * 5.0);
+          float h2 = sin(t * 2.58 - baseUv.y * 16.0 + 1.1);
+          vec2 hairSway = vec2(h1 * 0.0024 + h2 * 0.0007, cos(t * 1.35 + baseUv.x * 8.0) * 0.0014) * hairEdge * u_breeze;
+
+          vec2 sampleUv = clamp(baseUv + parallaxShift - hairSway, vec2(0.001), vec2(0.999));
+          vec3 col = sampleCrisp(sampleUv, u_sharpness);
+
+          // Crystalline sapphire sparkle shimmer inside both raindrop eyes (0.348, 0.545) & (0.642, 0.545)
+          float eyeL = ellipseMask(sampleUv, vec2(0.348, 0.545), vec2(0.056, 0.095), 0.35, 1.02);
+          float eyeR = ellipseMask(sampleUv, vec2(0.642, 0.545), vec2(0.056, 0.095), 0.35, 1.02);
+          float eyes = clamp(max(eyeL, eyeR), 0.0, 1.0);
+          float luma = dot(col, vec3(0.299, 0.587, 0.114));
+          float eyeTwinkle = 0.55 + 0.45 * sin(t * 2.1 + sampleUv.x * 12.0);
+          col += vec3(0.72, 0.88, 1.00) * eyes * smoothstep(0.45, 0.92, luma) * (0.095 * eyeTwinkle);
+
+          // Soft lilac glow breathing on the forehead hydrangea blossom (0.495, 0.185)
+          vec2 dFlower = (sampleUv - vec2(0.495, 0.185)) / vec2(0.088, 0.095);
+          float fGlow = exp(-dot(dFlower, dFlower));
+          col += vec3(0.84, 0.68, 1.00) * fGlow * (0.045 + 0.035 * sin(t * 0.95));
+
+          vec2 vig = (v_uv - 0.5) * vec2(1.05, 1.02);
+          col *= 1.0 - smoothstep(0.54, 1.08, dot(vig, vig)) * 0.08;
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `;
+
+      function compileShader(type, source) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, source);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          console.error('Shader compile error:', gl.getShaderInfoLog(sh));
+          gl.deleteShader(sh);
+          return null;
+        }
+        return sh;
+      }
+
+      function initWebGL() {
+        if (!gl) return;
+        const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+        const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+        if (!vs || !fs) return;
+        program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+        gl.useProgram(program);
+
+        const posBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+        const posLoc = gl.getAttribLocation(program, 'a_pos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        uniforms = {
+          u_tex: gl.getUniformLocation(program, 'u_tex'),
+          u_resolution: gl.getUniformLocation(program, 'u_resolution'),
+          u_imgSize: gl.getUniformLocation(program, 'u_imgSize'),
+          u_time: gl.getUniformLocation(program, 'u_time'),
+          u_mouse: gl.getUniformLocation(program, 'u_mouse'),
+          u_breeze: gl.getUniformLocation(program, 'u_breeze'),
+          u_zoomSafety: gl.getUniformLocation(program, 'u_zoomSafety'),
+          u_sharpness: gl.getUniformLocation(program, 'u_sharpness'),
+        };
+
+        texture = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([42, 46, 62, 255]));
+
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          if (contextLost) return;
+          CONFIG.imgWidth = img.naturalWidth || 2508;
+          CONFIG.imgHeight = img.naturalHeight || 1411;
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          glReady = true;
+        };
+        img.onerror = () => { if (img.src !== './assets/artwork.jpg') img.src = './assets/artwork.jpg'; };
+        img.src = window.WALLPAPER_ARTWORK_DATA_URL || './assets/artwork.jpg';
+      }
+
+      const mouse = { tx: 0, ty: 0, x: 0, y: 0, nx: 0.5, ny: 0.5, prevNx: 0.5, prevNy: 0.5, vx: 0, vy: 0 };
+      let breezeBoost = 0;
+
+      function handleNormalizedPointer(nx, ny) {
+        const cx = Math.max(0, Math.min(1, Number(nx)));
+        const cy = Math.max(0, Math.min(1, Number(ny)));
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+        mouse.nx = cx; mouse.ny = cy;
+        mouse.tx = (cx - 0.5) * 2.0; mouse.ty = (cy - 0.5) * 2.0;
+      }
+      window.__wallpaperMouseMove = handleNormalizedPointer;
+      window.addEventListener('mousemove', (e) => {
+        handleNormalizedPointer(e.clientX / Math.max(viewW, 1), e.clientY / Math.max(viewH, 1));
+      }, { passive: true });
+
+      // 2D FX (starlight-magic): Floating translucent crystal raindrops + lilac hydrangea petals
+      const droplets = [];
+      const petals = [];
+
+      function createDroplet(spread) {
+        const depth = 0.25 + Math.random() * 0.75;
+        return {
+          x: Math.random(),
+          y: spread ? Math.random() : -0.06 - Math.random() * 0.14,
+          vx: (Math.random() - 0.5) * 0.008,
+          vy: (0.014 + Math.random() * 0.022) * (0.5 + depth * 0.7),
+          swirlVx: 0, swirlVy: 0, depth,
+          r: 2.2 + depth * 5.2,
+          phase: Math.random() * Math.PI * 2,
+          speed: 1.2 + Math.random() * 2.0,
+          alpha: 0.34 + depth * 0.42,
+        };
+      }
+
+      function createLilacPetal(spread) {
+        const depth = 0.30 + Math.random() * 0.70;
+        return {
+          x: spread ? Math.random() : (Math.random() < 0.65 ? Math.random() : -0.06),
+          y: spread ? Math.random() : -0.06 - Math.random() * 0.12,
+          vx: (0.018 + Math.random() * 0.024) * (0.5 + depth * 0.6),
+          vy: (0.020 + Math.random() * 0.022) * (0.5 + depth * 0.6),
+          swirlVx: 0, swirlVy: 0, depth,
+          size: 5.5 + depth * 7.0,
+          rotZ: Math.random() * Math.PI * 2, vRotZ: (Math.random() - 0.5) * 1.4,
+          flipX: Math.random() * Math.PI * 2, vFlipX: (0.8 + Math.random() * 1.4) * (Math.random() < 0.5 ? 1 : -1),
+          phase: Math.random() * Math.PI * 2,
+          alpha: 0.44 + depth * 0.38,
+        };
+      }
+
+      function initAtmosphere() {
+        droplets.length = 0;
+        for (let i = 0; i < CONFIG.dropletCount; i++) droplets.push(createDroplet(true));
+        petals.length = 0;
+        for (let i = 0; i < CONFIG.petalCount; i++) petals.push(createLilacPetal(true));
+      }
+
+      function renderAtmosphere(dt, elapsed) {
+        if (!fxCtx) return;
+        fxCtx.clearRect(0, 0, viewW, viewH);
+        const scaleRef = Math.min(viewW, viewH) / 1080;
+        const mxPx = mouse.nx * viewW, myPx = mouse.ny * viewH;
+        const interactR = Math.min(viewW, viewH) * 0.22;
+        const cursorSpeed = Math.min(Math.hypot(mouse.vx, mouse.vy), 2.5);
+
+        // 1. Floating lilac hydrangea petals
+        for (let i = 0; i < petals.length; i++) {
+          const p = petals[i];
+          const pxOff = mouse.x * 32 * p.depth;
+          const pyOff = mouse.y * 20 * p.depth;
+          const curPx = p.x * viewW - pxOff, curPy = p.y * viewH - pyOff;
+
+          const dx = curPx - mxPx, dy = curPy - myPx;
+          const dist = Math.hypot(dx, dy);
+          if (dist < interactR && dist > 1) {
+            const inf = Math.pow(1 - dist / interactR, 1.6) * (0.45 + p.depth * 0.75);
+            const nx = dx / dist, ny = dy / dist;
+            const swirl = (0.04 + cursorSpeed * 0.22) * inf;
+            p.swirlVx += (mouse.vx * 0.40 * inf + (-ny * swirl + nx * 0.02 * inf)) * dt * 2.4;
+            p.swirlVy += (mouse.vy * 0.40 * inf + ( nx * swirl + ny * 0.02 * inf)) * dt * 2.4;
+          }
+          const damp = Math.exp(-2.4 * dt);
+          p.swirlVx *= damp; p.swirlVy *= damp;
+          p.x += (p.vx + Math.sin(elapsed * 1.1 + p.phase) * 0.010 + p.swirlVx) * dt;
+          p.y += (p.vy + p.swirlVy) * dt;
+          p.rotZ += p.vRotZ * dt; p.flipX += p.vFlipX * dt;
+
+          if (p.y > 1.12 || p.x > 1.14 || p.x < -0.18) { petals[i] = createLilacPetal(false); continue; }
+
+          const sx = Math.cos(p.flipX);
+          const s = p.size * scaleRef;
+          fxCtx.save();
+          fxCtx.translate(p.x * viewW - pxOff, p.y * viewH - pyOff);
+          fxCtx.rotate(p.rotZ);
+          fxCtx.scale(Math.abs(sx) < 0.18 ? 0.18 : sx, 1);
+          fxCtx.globalAlpha = p.alpha;
+          const g = fxCtx.createRadialGradient(0, -s * 0.2, 0, 0, 0, s);
+          g.addColorStop(0, '#f4e6ff');
+          g.addColorStop(0.55, '#c69df0');
+          g.addColorStop(1, '#8d68c8');
+          fxCtx.fillStyle = g;
+          fxCtx.beginPath();
+          fxCtx.moveTo(0, s * 0.75);
+          fxCtx.bezierCurveTo(-s * 0.78, s * 0.28, -s * 0.65, -s * 0.65, 0, -s * 0.85);
+          fxCtx.bezierCurveTo(s * 0.65, -s * 0.65, s * 0.78, s * 0.28, 0, s * 0.75);
+          fxCtx.closePath();
+          fxCtx.fill();
+          fxCtx.restore();
+        }
+
+        // 2. Glistening crystal water droplets with prismatic highlights
+        fxCtx.save();
+        for (let i = 0; i < droplets.length; i++) {
+          const d = droplets[i];
+          const pxOff = mouse.x * 38 * d.depth;
+          const pyOff = mouse.y * 24 * d.depth;
+          const curPx = d.x * viewW - pxOff, curPy = d.y * viewH - pyOff;
+
+          const dx = curPx - mxPx, dy = curPy - myPx;
+          const dist = Math.hypot(dx, dy);
+          if (dist < interactR && dist > 1) {
+            const inf = Math.pow(1 - dist / interactR, 1.55) * (0.45 + d.depth * 0.80);
+            const nx = dx / dist, ny = dy / dist;
+            const swirl = (0.038 + cursorSpeed * 0.22) * inf;
+            d.swirlVx += (mouse.vx * 0.36 * inf + (-ny * swirl + nx * 0.025 * inf)) * dt * 2.4;
+            d.swirlVy += (mouse.vy * 0.36 * inf + ( nx * swirl + ny * 0.025 * inf)) * dt * 2.4;
+          }
+          const damp = Math.exp(-2.4 * dt);
+          d.swirlVx *= damp; d.swirlVy *= damp;
+          d.x += (d.vx + Math.sin(elapsed * 0.85 + d.phase) * 0.005 + d.swirlVx) * dt;
+          d.y += (d.vy + d.swirlVy) * dt;
+          if (d.y > 1.08) { droplets[i] = createDroplet(false); continue; }
+          if (d.x < -0.05) d.x = 1.05; if (d.x > 1.05) d.x = -0.05;
+
+          const px = d.x * viewW - pxOff, py = d.y * viewH - pyOff;
+          const r = d.r * scaleRef;
+          const glint = 0.5 + 0.5 * Math.sin(elapsed * d.speed + d.phase);
+
+          // Translucent crystal droplet sphere
+          const g = fxCtx.createRadialGradient(px - r * 0.28, py - r * 0.28, r * 0.08, px, py, r);
+          g.addColorStop(0.0, `rgba(255, 255, 255, ${(d.alpha * 0.92).toFixed(3)})`);
+          g.addColorStop(0.45, `rgba(186, 224, 255, ${(d.alpha * 0.32).toFixed(3)})`);
+          g.addColorStop(0.82, `rgba(148, 168, 240, ${(d.alpha * 0.42).toFixed(3)})`);
+          g.addColorStop(1.0, 'rgba(130, 148, 225, 0)');
+          fxCtx.fillStyle = g;
+          fxCtx.beginPath();
+          fxCtx.arc(px, py, r, 0, Math.PI * 2);
+          fxCtx.fill();
+
+          // Crisp rim reflection + twinkling star highlight
+          fxCtx.strokeStyle = `rgba(232, 246, 255, ${(d.alpha * 0.55).toFixed(3)})`;
+          fxCtx.lineWidth = Math.max(0.6, 0.75 * scaleRef);
+          fxCtx.stroke();
+
+          if (glint > 0.65 && d.depth > 0.55) {
+            const len = r * (1.2 + glint * 0.9);
+            const sx = px - r * 0.30, sy = py - r * 0.30;
+            fxCtx.strokeStyle = `rgba(255, 255, 255, ${(d.alpha * glint).toFixed(3)})`;
+            fxCtx.beginPath();
+            fxCtx.moveTo(sx - len, sy); fxCtx.lineTo(sx + len, sy);
+            fxCtx.moveTo(sx, sy - len); fxCtx.lineTo(sx, sy + len);
+            fxCtx.stroke();
+          }
+        }
+        fxCtx.restore();
+      }
+
+      function resize() {
+        viewW = window.innerWidth || 1920;
+        viewH = window.innerHeight || 1080;
+        dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+        const cw = Math.max(1, Math.round(viewW * dpr));
+        const ch = Math.max(1, Math.round(viewH * dpr));
+        glCanvas.width = cw; glCanvas.height = ch;
+        fxCanvas.width = cw; fxCanvas.height = ch;
+        if (fxCtx) fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (gl && !contextLost) gl.viewport(0, 0, cw, ch);
+      }
+      window.addEventListener('resize', resize, { passive: true });
+
+      let pausedByHost = false, rafId = null, elapsed = 0, lastFrameTime = performance.now();
+      const frameMinMs = 1000 / CONFIG.targetFPS;
+
+      function resumeLoopIfActive() {
+        if (!pausedByHost && !document.hidden && rafId === null) {
+          lastFrameTime = performance.now();
+          rafId = requestAnimationFrame(tick);
+        }
+      }
+      window.__wallpaperSetPaused = (paused) => {
+        pausedByHost = Boolean(paused);
+        if (pausedByHost && rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+        else resumeLoopIfActive();
+      };
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+        else resumeLoopIfActive();
+      });
+
+      function tick(now) {
+        if (pausedByHost || document.hidden) { rafId = null; return; }
+        rafId = requestAnimationFrame(tick);
+        const rawMs = now - lastFrameTime;
+        if (rawMs < frameMinMs * 0.85) return;
+        lastFrameTime = now;
+        const dt = Math.min(rawMs / 1000, 0.04);
+        elapsed += dt;
+
+        const lerpAlpha = 1.0 - Math.exp(-CONFIG.parallaxDamping * dt);
+        mouse.x += (mouse.tx - mouse.x) * lerpAlpha;
+        mouse.y += (mouse.ty - mouse.y) * lerpAlpha;
+
+        const rawVx = (mouse.nx - mouse.prevNx) / Math.max(dt, 0.004);
+        const rawVy = (mouse.ny - mouse.prevNy) / Math.max(dt, 0.004);
+        mouse.prevNx = mouse.nx; mouse.prevNy = mouse.ny;
+        const velDecay = 1.0 - Math.exp(-7.5 * dt);
+        mouse.vx += (rawVx - mouse.vx) * velDecay;
+        mouse.vy += (rawVy - mouse.vy) * velDecay;
+        const speed = Math.min(Math.hypot(mouse.vx, mouse.vy), 2.5);
+        breezeBoost += (speed * 0.34 - breezeBoost) * (1.0 - Math.exp(-4.0 * dt));
+
+        if (gl && glReady && !contextLost && program && uniforms) {
+          gl.useProgram(program);
+          gl.uniform1i(uniforms.u_tex, 0);
+          gl.uniform2f(uniforms.u_resolution, glCanvas.width, glCanvas.height);
+          gl.uniform2f(uniforms.u_imgSize, CONFIG.imgWidth, CONFIG.imgHeight);
+          gl.uniform1f(uniforms.u_time, elapsed);
+          gl.uniform2f(uniforms.u_mouse, mouse.x, mouse.y);
+          gl.uniform1f(uniforms.u_breeze, 1.0 + breezeBoost);
+          gl.uniform1f(uniforms.u_zoomSafety, CONFIG.zoomSafety);
+          gl.uniform1f(uniforms.u_sharpness, CONFIG.casSharpness);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+        renderAtmosphere(dt, elapsed);
+      }
+
+      initAtmosphere(); initWebGL(); resize();
+      rafId = requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

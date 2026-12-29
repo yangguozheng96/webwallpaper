@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>帅气动漫 · 紫夜星河雷神</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #080b12;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", sans-serif;
+    }
+
+    #gl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      background: #080b12 url('./assets/artwork.jpg') center / cover no-repeat;
+    }
+
+    #fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      pointer-events: none;
+    }
+
+    #clock-hud {
+      position: fixed;
+      left: 44px;
+      bottom: 38px;
+      pointer-events: none;
+      color: rgba(244, 238, 255, 0.95);
+      text-shadow:
+        0 2px 24px rgba(42, 16, 84, 0.68),
+        0 1px 5px rgba(20, 8, 44, 0.45);
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    #clock-tag {
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: rgba(212, 174, 255, 0.92);
+      margin-bottom: 6px;
+    }
+
+    #clock-time {
+      font-size: clamp(44px, 4.4vw, 68px);
+      font-weight: 200;
+      letter-spacing: -0.025em;
+      line-height: 1.02;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #clock-date {
+      margin-top: 6px;
+      padding-left: 3px;
+      font-size: clamp(12px, 1.0vw, 14px);
+      font-weight: 400;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(220, 202, 255, 0.86);
+      -webkit-font-smoothing: antialiased;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <canvas id="fx-canvas"></canvas>
+
+  <div id="clock-hud" class="hidden" aria-hidden="true">
+    <div id="clock-tag">RAIDEN SHOGUN · ELECTRO GALAXY</div>
+    <div id="clock-time">--:--</div>
+    <div id="clock-date">---</div>
+  </div>
+
+  <script src="./assets/artwork-data.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const CONFIG = {
+        showHUD: false,
+        targetFPS: 60,
+        maxDPR: 2.0,
+        zoomSafety: 1.028,
+        casSharpness: 0.34,
+        imgWidth: 3840,
+        imgHeight: 2160,
+        parallaxDamping: 5.2,
+        starCount: 78,
+        sparkCount: 44,
+      };
+
+      const glCanvas = document.getElementById('gl-canvas');
+      const fxCanvas = document.getElementById('fx-canvas');
+      const fxCtx = fxCanvas.getContext('2d', { alpha: true });
+      const hudEl = document.getElementById('clock-hud');
+      const timeEl = document.getElementById('clock-time');
+      const dateEl = document.getElementById('clock-date');
+
+      const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      let lastMinuteKey = '';
+
+      function syncHudVisibility() {
+        hudEl.classList.toggle('hidden', !CONFIG.showHUD);
+      }
+      syncHudVisibility();
+
+      function updateClock(force) {
+        if (!CONFIG.showHUD && !force) return;
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const key = hh + ':' + mm + ':' + now.getDate();
+        if (!force && key === lastMinuteKey) return;
+        lastMinuteKey = key;
+        timeEl.textContent = hh + ':' + mm;
+        dateEl.textContent = WEEKDAYS[now.getDay()] + ' · ' + MONTHS[now.getMonth()] + ' ' + now.getDate();
+      }
+      updateClock(false);
+      setInterval(() => updateClock(false), 1000);
+
+      window.__wallpaperSetShowClock = (show) => {
+        CONFIG.showHUD = Boolean(show);
+        syncHudVisibility();
+        if (CONFIG.showHUD) updateClock(true);
+      };
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'h' || e.key === 'H') {
+          window.__wallpaperSetShowClock(!CONFIG.showHUD);
+        }
+      });
+
+      const gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        preserveDrawingBuffer: true,
+        powerPreference: 'default',
+      });
+
+      let glReady = false;
+      let contextLost = false;
+      let program = null;
+      let texture = null;
+      let uniforms = null;
+
+      glCanvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        contextLost = true;
+      }, false);
+
+      glCanvas.addEventListener('webglcontextrestored', () => {
+        contextLost = false;
+        initWebGL();
+      }, false);
+
+      const VERT_SRC = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      const FRAG_SRC = `
+        precision highp float;
+
+        uniform sampler2D u_tex;
+        uniform vec2 u_resolution;
+        uniform vec2 u_imgSize;
+        uniform float u_time;
+        uniform vec2 u_mouse;
+        uniform float u_breeze;
+        uniform float u_zoomSafety;
+        uniform float u_sharpness;
+
+        varying vec2 v_uv;
+
+        float hash12(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }
+
+        float ellipseMask(vec2 p, vec2 c, vec2 r, float inner, float outer) {
+          float d = length((p - c) / r);
+          return 1.0 - smoothstep(inner, outer, d);
+        }
+
+        vec2 toCoverUv(vec2 screenUv) {
+          float screenAspect = u_resolution.x / max(u_resolution.y, 1.0);
+          float imgAspect = u_imgSize.x / max(u_imgSize.y, 1.0);
+          vec2 centered = screenUv - 0.5;
+          if (screenAspect > imgAspect) {
+            centered.y *= imgAspect / screenAspect;
+          } else {
+            centered.x *= screenAspect / imgAspect;
+          }
+          centered /= u_zoomSafety;
+          return centered + 0.5;
+        }
+
+        vec3 sampleCrisp(vec2 uv, float amount) {
+          vec2 texel = 1.0 / u_imgSize;
+          vec3 c = texture2D(u_tex, uv).rgb;
+          if (amount <= 0.001) return c;
+          vec3 n = texture2D(u_tex, uv + vec2(0.0, -texel.y)).rgb;
+          vec3 s = texture2D(u_tex, uv + vec2(0.0,  texel.y)).rgb;
+          vec3 e = texture2D(u_tex, uv + vec2( texel.x, 0.0)).rgb;
+          vec3 w = texture2D(u_tex, uv + vec2(-texel.x, 0.0)).rgb;
+          vec3 minRGB = min(c, min(min(n, s), min(e, w)));
+          vec3 maxRGB = max(c, max(max(n, s), max(e, w)));
+          vec3 amp = sqrt(clamp(min(minRGB, 1.0 - maxRGB) / max(maxRGB, vec3(0.0001)), 0.0, 1.0));
+          vec3 weight = amp * (-1.0 / mix(8.0, 5.0, clamp(amount, 0.0, 1.0)));
+          vec3 sharpened = (c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
+          return clamp(mix(c, sharpened, clamp(amount * 1.45, 0.0, 1.0)), 0.0, 1.0);
+        }
+
+        void main() {
+          vec2 baseUv = toCoverUv(v_uv);
+          float t = u_time;
+
+          // Raiden Shogun calibrated character masks
+          float faceProtect = ellipseMask(baseUv, vec2(0.482, 0.312), vec2(0.056, 0.068), 0.54, 1.10);
+          float torsoMask = ellipseMask(baseUv, vec2(0.485, 0.655), vec2(0.155, 0.335), 0.42, 1.08);
+          float armMask = ellipseMask(baseUv, vec2(0.640, 0.340), vec2(0.145, 0.125), 0.40, 1.08);
+          float ribbonMask = ellipseMask(baseUv, vec2(0.240, 0.665), vec2(0.245, 0.215), 0.30, 1.08);
+          float charMask = clamp(max(faceProtect, max(torsoMask, max(armMask, ribbonMask))), 0.0, 1.0);
+
+          float depth = 0.14;
+          depth = mix(depth, 0.68, clamp(max(torsoMask, max(faceProtect, armMask)), 0.0, 1.0));
+          depth = mix(depth, 0.86, ribbonMask * (1.0 - torsoMask * 0.4));
+
+          vec2 parallaxShift = u_mouse * vec2(0.0115, 0.0065) * (depth - 0.42);
+
+          // Dramatic wind wave across Raiden's flowing lavender ribbons & trailing braid
+          float waveA = sin(t * 1.65 - baseUv.x * 11.5 + baseUv.y * 5.0);
+          float waveB = cos(t * 2.45 - baseUv.x * 18.0 + 1.2);
+          float ribbonFlow = ribbonMask * (1.0 - faceProtect);
+          vec2 ribbonSway = vec2(waveA * 0.0026 + waveB * 0.0009, waveB * 0.0017) * ribbonFlow * u_breeze;
+
+          // Gentle poised breathing on kimono torso
+          float breathRegion = ellipseMask(baseUv, vec2(0.488, 0.580), vec2(0.095, 0.130), 0.35, 1.05) * (1.0 - faceProtect);
+          vec2 breathShift = vec2(0.0, sin(t * 1.22) * 0.0028) * breathRegion;
+
+          vec2 sampleUv = clamp(baseUv + parallaxShift - ribbonSway - breathShift, vec2(0.001), vec2(0.999));
+          vec3 col = sampleCrisp(sampleUv, u_sharpness);
+
+          // Twinkling galaxy stars & violet nebula glow in upper sky
+          float skyMask = (1.0 - smoothstep(0.48, 0.72, sampleUv.y)) * (1.0 - charMask * 0.9);
+          float luma = dot(col, vec3(0.299, 0.587, 0.114));
+          if (skyMask > 0.01 && luma > 0.34) {
+            vec2 starCell = floor(sampleUv * vec2(128.0, 72.0));
+            float phase = hash12(starCell) * 6.28318;
+            float spd = 1.9 + hash12(starCell + 17.1) * 3.0;
+            float tw = 0.62 + 0.58 * sin(t * spd + phase);
+            col += vec3(0.88, 0.76, 1.0) * smoothstep(0.34, 0.82, luma) * skyMask * (tw - 0.62) * 0.30;
+          }
+
+          // Subtle electro-starlight halo pulsing around her outstretched hand toward the cosmos
+          float handAura = ellipseMask(sampleUv, vec2(0.735, 0.255), vec2(0.145, 0.175), 0.15, 1.12);
+          float auraPulse = 0.5 + 0.5 * sin(t * 1.45);
+          col += vec3(0.68, 0.42, 1.00) * handAura * (0.032 + 0.042 * auraPulse);
+
+          vec2 vig = (v_uv - 0.5) * vec2(1.06, 1.03);
+          col *= 1.0 - smoothstep(0.50, 1.06, dot(vig, vig)) * 0.14;
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `;
+
+      function compileShader(type, source) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, source);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          console.error('Shader error:', gl.getShaderInfoLog(sh));
+          gl.deleteShader(sh);
+          return null;
+        }
+        return sh;
+      }
+
+      function initWebGL() {
+        if (!gl) return;
+        const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+        const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+        if (!vs || !fs) return;
+        program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+        gl.useProgram(program);
+
+        const posBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+        const posLoc = gl.getAttribLocation(program, 'a_pos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        uniforms = {
+          u_tex: gl.getUniformLocation(program, 'u_tex'),
+          u_resolution: gl.getUniformLocation(program, 'u_resolution'),
+          u_imgSize: gl.getUniformLocation(program, 'u_imgSize'),
+          u_time: gl.getUniformLocation(program, 'u_time'),
+          u_mouse: gl.getUniformLocation(program, 'u_mouse'),
+          u_breeze: gl.getUniformLocation(program, 'u_breeze'),
+          u_zoomSafety: gl.getUniformLocation(program, 'u_zoomSafety'),
+          u_sharpness: gl.getUniformLocation(program, 'u_sharpness'),
+        };
+
+        texture = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([18, 12, 34, 255]));
+
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          if (contextLost) return;
+          CONFIG.imgWidth = img.naturalWidth || 3840;
+          CONFIG.imgHeight = img.naturalHeight || 2160;
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          glReady = true;
+        };
+        img.onerror = () => {
+          if (img.src !== './assets/artwork.jpg') img.src = './assets/artwork.jpg';
+        };
+        img.src = window.WALLPAPER_ARTWORK_DATA_URL || './assets/artwork.jpg';
+      }
+
+      let viewW = window.innerWidth || 1920;
+      let viewH = window.innerHeight || 1080;
+      let dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+      const mouse = { tx: 0, ty: 0, x: 0, y: 0, nx: 0.5, ny: 0.5, prevNx: 0.5, prevNy: 0.5, vx: 0, vy: 0 };
+      let breezeBoost = 0;
+
+      function clamp01(v) {
+        return Math.max(0, Math.min(1, v));
+      }
+
+      function handlePointer(nx, ny) {
+        const cx = clamp01(Number(nx));
+        const cy = clamp01(Number(ny));
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+        mouse.nx = cx;
+        mouse.ny = cy;
+        mouse.tx = (cx - 0.5) * 2.0;
+        mouse.ty = (cy - 0.5) * 2.0;
+      }
+
+      window.__wallpaperMouseMove = handlePointer;
+      window.addEventListener('mousemove', (e) => {
+        handlePointer(e.clientX / Math.max(viewW, 1), e.clientY / Math.max(viewH, 1));
+      }, { passive: true });
+
+      // -----------------------------------------------------------------------
+      // Canvas2D Starlight Magic FX: Electro-Violet Stars + Shooting Stars + Motes
+      // -----------------------------------------------------------------------
+      const STAR_COLORS = [
+        [236, 224, 255],
+        [204, 152, 255],
+        [255, 168, 236],
+        [178, 212, 255],
+      ];
+
+      const stars = Array.from({ length: CONFIG.starCount }, () => {
+        const bright = Math.random() < 0.22;
+        return {
+          x: Math.random(),
+          y: 0.02 + Math.random() * 0.54,
+          r: bright ? 1.2 + Math.random() * 1.1 : 0.55 + Math.random() * 0.85,
+          phase: Math.random() * Math.PI * 2,
+          speed: 1.3 + Math.random() * 2.6,
+          alpha: bright ? 0.55 + Math.random() * 0.35 : 0.26 + Math.random() * 0.42,
+          col: STAR_COLORS[Math.floor(Math.random() * STAR_COLORS.length)],
+          cross: bright && Math.random() < 0.65,
+        };
+      });
+
+      const sparks = Array.from({ length: CONFIG.sparkCount }, () => {
+        const depth = 0.3 + Math.random() * 0.7;
+        return {
+          x: Math.random(),
+          y: Math.random(),
+          vx: -0.012 - Math.random() * 0.022,
+          vy: -0.008 + (Math.random() - 0.5) * 0.016,
+          swirlVx: 0,
+          swirlVy: 0,
+          depth,
+          size: 1.5 + depth * 2.8,
+          phase: Math.random() * Math.PI * 2,
+          speed: 1.4 + Math.random() * 2.2,
+          col: STAR_COLORS[Math.floor(Math.random() * STAR_COLORS.length)],
+        };
+      });
+
+      const shootingStars = [];
+      let nextShoot = 2.8;
+
+      function spawnShootingStar() {
+        const sx = 0.45 + Math.random() * 0.48;
+        const sy = 0.03 + Math.random() * 0.22;
+        const ang = Math.PI - (0.35 + Math.random() * 0.32);
+        const spd = 0.46 + Math.random() * 0.24;
+        shootingStars.push({
+          x: sx,
+          y: sy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd * 0.72,
+          age: 0,
+          life: 0.68 + Math.random() * 0.45,
+          tail: 0.07 + Math.random() * 0.05,
+        });
+      }
+
+      function renderFX(dt, elapsed) {
+        if (!fxCtx) return;
+        fxCtx.clearRect(0, 0, viewW, viewH);
+        const scaleRef = Math.min(viewW, viewH) / 1080;
+        const mxPx = mouse.nx * viewW;
+        const myPx = mouse.ny * viewH;
+        const interactR = Math.min(viewW, viewH) * 0.22;
+
+        // 1. Twinkling Electro-Violet Starfield
+        fxCtx.save();
+        fxCtx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < stars.length; i++) {
+          const s = stars[i];
+          const tw = 0.32 + 0.68 * (0.5 + 0.5 * Math.sin(elapsed * s.speed + s.phase));
+          const alpha = s.alpha * tw;
+          const px = (s.x - mouse.x * 0.004) * viewW;
+          const py = (s.y - mouse.y * 0.0025) * viewH;
+          const r = s.r * scaleRef;
+
+          const halo = fxCtx.createRadialGradient(px, py, 0, px, py, r * 4.2);
+          halo.addColorStop(0, `rgba(255,250,255,${alpha.toFixed(3)})`);
+          halo.addColorStop(0.4, `rgba(${s.col[0]},${s.col[1]},${s.col[2]},${(alpha * 0.42).toFixed(3)})`);
+          halo.addColorStop(1, `rgba(${s.col[0]},${s.col[1]},${s.col[2]},0)`);
+          fxCtx.fillStyle = halo;
+          fxCtx.beginPath();
+          fxCtx.arc(px, py, r * 4.2, 0, Math.PI * 2);
+          fxCtx.fill();
+
+          if (s.cross && tw > 0.62) {
+            const len = r * (4.0 + tw * 3.0);
+            fxCtx.strokeStyle = `rgba(${s.col[0]},${s.col[1]},${s.col[2]},${(alpha * 0.65).toFixed(3)})`;
+            fxCtx.lineWidth = Math.max(0.7, 0.85 * scaleRef);
+            fxCtx.beginPath();
+            fxCtx.moveTo(px - len, py);
+            fxCtx.lineTo(px + len, py);
+            fxCtx.moveTo(px, py - len);
+            fxCtx.lineTo(px, py + len);
+            fxCtx.stroke();
+          }
+        }
+
+        // 2. Shooting Stars Across the Galaxy
+        if (elapsed >= nextShoot && shootingStars.length < 2) {
+          spawnShootingStar();
+          nextShoot = elapsed + 5.2 + Math.random() * 7.2;
+        }
+        for (let i = shootingStars.length - 1; i >= 0; i--) {
+          const st = shootingStars[i];
+          st.age += dt;
+          st.x += st.vx * dt;
+          st.y += st.vy * dt;
+          if (st.age >= st.life) {
+            shootingStars.splice(i, 1);
+            continue;
+          }
+          const env = Math.sin((st.age / st.life) * Math.PI);
+          const norm = Math.hypot(st.vx, st.vy) || 1;
+          const hx = st.x * viewW;
+          const hy = st.y * viewH;
+          const tx = (st.x - (st.vx / norm) * st.tail) * viewW;
+          const ty = (st.y - (st.vy / norm) * st.tail) * viewH;
+          const grad = fxCtx.createLinearGradient(hx, hy, tx, ty);
+          grad.addColorStop(0, `rgba(255,250,255,${env.toFixed(3)})`);
+          grad.addColorStop(0.35, `rgba(196,142,255,${(env * 0.72).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(140,86,255,0)');
+          fxCtx.strokeStyle = grad;
+          fxCtx.lineWidth = Math.max(1.3, 2.0 * scaleRef);
+          fxCtx.lineCap = 'round';
+          fxCtx.beginPath();
+          fxCtx.moveTo(hx, hy);
+          fxCtx.lineTo(tx, ty);
+          fxCtx.stroke();
+        }
+
+        // 3. Swirling Electro-Starlight Energy Motes
+        for (let i = 0; i < sparks.length; i++) {
+          const sp = sparks[i];
+          const px = (sp.x - mouse.x * 0.015 * sp.depth) * viewW;
+          const py = (sp.y - mouse.y * 0.009 * sp.depth) * viewH;
+          const dx = px - mxPx;
+          const dy = py - myPx;
+          const dist = Math.hypot(dx, dy);
+          if (dist < interactR && dist > 1) {
+            const inf = Math.pow(1 - dist / interactR, 1.5);
+            const nx = dx / dist;
+            const ny = dy / dist;
+            sp.swirlVx += (mouse.vx * 0.35 - ny * 0.08) * inf * dt * 2.5;
+            sp.swirlVy += (mouse.vy * 0.35 + nx * 0.08) * inf * dt * 2.5;
+          }
+          const damp = Math.exp(-2.3 * dt);
+          sp.swirlVx *= damp;
+          sp.swirlVy *= damp;
+          sp.x += (sp.vx + Math.sin(elapsed * 0.9 + sp.phase) * 0.008 + sp.swirlVx) * dt;
+          sp.y += (sp.vy + Math.cos(elapsed * 1.1 + sp.phase) * 0.007 + sp.swirlVy) * dt;
+
+          if (sp.x < -0.05) sp.x = 1.05;
+          if (sp.x > 1.05) sp.x = -0.05;
+          if (sp.y < -0.05) sp.y = 1.05;
+          if (sp.y > 1.05) sp.y = -0.05;
+
+          const pulse = 0.22 + 0.78 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * sp.speed + sp.phase), 1.6);
+          const drawX = (sp.x - mouse.x * 0.015 * sp.depth) * viewW;
+          const drawY = (sp.y - mouse.y * 0.009 * sp.depth) * viewH;
+          const rad = sp.size * (2.2 + pulse * 2.0) * scaleRef;
+          const alpha = (0.28 + sp.depth * 0.45) * pulse;
+
+          const grad = fxCtx.createRadialGradient(drawX, drawY, 0, drawX, drawY, rad);
+          grad.addColorStop(0, `rgba(255,250,255,${Math.min(1, alpha * 1.15).toFixed(3)})`);
+          grad.addColorStop(0.38, `rgba(${sp.col[0]},${sp.col[1]},${sp.col[2]},${(alpha * 0.68).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${sp.col[0]},${sp.col[1]},${sp.col[2]},0)`);
+          fxCtx.fillStyle = grad;
+          fxCtx.beginPath();
+          fxCtx.arc(drawX, drawY, rad, 0, Math.PI * 2);
+          fxCtx.fill();
+        }
+        fxCtx.restore();
+      }
+
+      function resize() {
+        viewW = Math.max(window.innerWidth || 1920, 1);
+        viewH = Math.max(window.innerHeight || 1080, 1);
+        dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+        const cw = Math.round(viewW * dpr);
+        const ch = Math.round(viewH * dpr);
+        glCanvas.width = cw;
+        glCanvas.height = ch;
+        fxCanvas.width = cw;
+        fxCanvas.height = ch;
+        if (fxCtx) fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (gl && !contextLost) gl.viewport(0, 0, cw, ch);
+      }
+      window.addEventListener('resize', resize, { passive: true });
+
+      let pausedByHost = false;
+      let rafId = null;
+      let elapsed = 0;
+      let lastFrameTime = performance.now();
+      const frameMinMs = 1000 / CONFIG.targetFPS;
+
+      function resumeLoop() {
+        if (!pausedByHost && !document.hidden && rafId === null) {
+          lastFrameTime = performance.now();
+          rafId = requestAnimationFrame(tick);
+        }
+      }
+
+      window.__wallpaperSetPaused = (paused) => {
+        pausedByHost = Boolean(paused);
+        if (pausedByHost && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        } else {
+          resumeLoop();
+        }
+      };
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        } else {
+          resumeLoop();
+        }
+      });
+
+      function tick(now) {
+        if (pausedByHost || document.hidden) {
+          rafId = null;
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+
+        const rawMs = now - lastFrameTime;
+        if (rawMs < frameMinMs * 0.85) return;
+        lastFrameTime = now;
+
+        const dt = Math.min(rawMs / 1000, 0.04);
+        elapsed += dt;
+
+        const lerpAlpha = 1.0 - Math.exp(-CONFIG.parallaxDamping * dt);
+        mouse.x += (mouse.tx - mouse.x) * lerpAlpha;
+        mouse.y += (mouse.ty - mouse.y) * lerpAlpha;
+
+        const dvx = (mouse.nx - mouse.prevNx) / Math.max(dt, 0.008);
+        const dvy = (mouse.ny - mouse.prevNy) / Math.max(dt, 0.008);
+        mouse.prevNx = mouse.nx;
+        mouse.prevNy = mouse.ny;
+        const vBlend = 1.0 - Math.exp(-10.0 * dt);
+        mouse.vx += (dvx - mouse.vx) * vBlend;
+        mouse.vy += (dvy - mouse.vy) * vBlend;
+
+        const speed = Math.min(Math.hypot(mouse.vx, mouse.vy), 3.0);
+        breezeBoost += (Math.min(0.85, speed * 0.28) - breezeBoost) * (1.0 - Math.exp(-3.2 * dt));
+
+        if (gl && program && glReady && !contextLost) {
+          gl.useProgram(program);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.uniform1i(uniforms.u_tex, 0);
+          gl.uniform2f(uniforms.u_resolution, glCanvas.width, glCanvas.height);
+          gl.uniform2f(uniforms.u_imgSize, CONFIG.imgWidth, CONFIG.imgHeight);
+          gl.uniform1f(uniforms.u_time, elapsed);
+          gl.uniform2f(uniforms.u_mouse, mouse.x, mouse.y);
+          gl.uniform1f(uniforms.u_breeze, 1.0 + breezeBoost);
+          gl.uniform1f(uniforms.u_zoomSafety, CONFIG.zoomSafety);
+          gl.uniform1f(uniforms.u_sharpness, CONFIG.casSharpness);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+
+        renderFX(dt, elapsed);
+      }
+
+      resize();
+      initWebGL();
+      resumeLoop();
+    })();
+  </script>
+</body>
+</html>
