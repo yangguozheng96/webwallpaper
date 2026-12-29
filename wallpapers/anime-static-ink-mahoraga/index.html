@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<!-- static-wallpaper -->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>帅气动漫 · 水墨白翼魔虚罗</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #06080f;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+    }
+
+    #artwork {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      background: #06080f;
+      pointer-events: none;
+    }
+
+    #clock-hud {
+      position: fixed;
+      left: 44px;
+      bottom: 38px;
+      pointer-events: none;
+      color: rgba(255, 255, 255, 0.94);
+      text-shadow:
+        0 2px 20px rgba(6, 8, 15, 0.48),
+        0 1px 4px rgba(6, 8, 15, 0.34);
+    }
+
+    #clock-hud.hidden {
+      display: none;
+    }
+
+    #clock-time {
+      font-size: clamp(44px, 4.4vw, 68px);
+      font-weight: 200;
+      letter-spacing: -0.025em;
+      line-height: 1.02;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #clock-date {
+      margin-top: 6px;
+      padding-left: 3px;
+      font-size: clamp(12px, 1.0vw, 14px);
+      font-weight: 400;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: rgba(244, 249, 255, 0.84);
+      -webkit-font-smoothing: antialiased;
+    }
+  </style>
+</head>
+<body>
+  <img id="artwork" src="./assets/artwork.jpg" alt="" />
+
+  <div id="clock-hud" class="hidden" aria-hidden="true">
+    <div id="clock-time">--:--</div>
+    <div id="clock-date">---</div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const hudEl = document.getElementById('clock-hud');
+      const timeEl = document.getElementById('clock-time');
+      const dateEl = document.getElementById('clock-date');
+
+      const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+      let showClock = false;
+      let clockTimer = null;
+      let lastMinuteKey = '';
+
+      function updateClock(force) {
+        if (!showClock) return;
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const key = hh + ':' + mm + ':' + now.getDate();
+        if (!force && key === lastMinuteKey) return;
+        lastMinuteKey = key;
+        timeEl.textContent = hh + ':' + mm;
+        dateEl.textContent = WEEKDAYS[now.getDay()] + ' · ' + MONTHS[now.getMonth()] + ' ' + now.getDate();
+      }
+
+      function startClockTimer() {
+        if (clockTimer !== null) return;
+        clockTimer = setInterval(() => updateClock(false), 1000);
+      }
+
+      function stopClockTimer() {
+        if (clockTimer === null) return;
+        clearInterval(clockTimer);
+        clockTimer = null;
+      }
+
+      window.__wallpaperMouseMove = () => {};
+      window.__wallpaperSetPaused = () => {};
+      window.__wallpaperSetShowClock = (show) => {
+        showClock = Boolean(show);
+        hudEl.classList.toggle('hidden', !showClock);
+        hudEl.setAttribute('aria-hidden', showClock ? 'false' : 'true');
+        if (showClock) {
+          updateClock(true);
+          startClockTimer();
+        } else {
+          stopClockTimer();
+        }
+      };
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'h' || e.key === 'H') {
+          window.__wallpaperSetShowClock(!showClock);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
