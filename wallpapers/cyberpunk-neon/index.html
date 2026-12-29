@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cyberpunk Neon — 智能交互赛博朋克动态壁纸</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #05060c;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Menlo", monospace;
+    }
+
+    canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    #gl-canvas {
+      z-index: 1;
+      background: #05060c url('./assets/artwork.jpg') center / cover no-repeat;
+    }
+
+    #fx-canvas {
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .cyber-hud {
+      position: fixed;
+      left: 34px;
+      bottom: 30px;
+      z-index: 3;
+      pointer-events: none;
+      color: rgba(224, 247, 255, 0.88);
+      text-shadow: 0 0 18px rgba(0, 229, 255, 0.45);
+      transition: opacity 0.3s ease;
+    }
+
+    .cyber-hud.is-hidden {
+      display: none;
+    }
+
+    .hud-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      letter-spacing: 0.24em;
+      color: rgba(255, 72, 128, 0.9);
+      text-shadow: 0 0 12px rgba(255, 45, 110, 0.65);
+      margin-bottom: 6px;
+    }
+
+    .hud-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #00f0ff;
+      box-shadow: 0 0 10px #00f0ff;
+      animation: pulse-dot 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.75); }
+    }
+
+    .hud-time {
+      font-size: clamp(36px, 4.4vw, 62px);
+      font-weight: 200;
+      letter-spacing: 0.04em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: rgba(240, 252, 255, 0.92);
+    }
+
+    .hud-meta {
+      margin-top: 8px;
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      color: rgba(165, 225, 245, 0.62);
+      display: flex;
+      gap: 14px;
+    }
+
+    .hud-bar {
+      margin-top: 8px;
+      width: 170px;
+      height: 2px;
+      background: rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+      position: relative;
+    }
+
+    .hud-bar-fill {
+      height: 100%;
+      width: 45%;
+      background: linear-gradient(90deg, #00f0ff, #ff2a6d);
+      box-shadow: 0 0 12px #00f0ff;
+      transition: width 0.2s ease-out;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <canvas id="fx-canvas"></canvas>
+
+  <div class="cyber-hud is-hidden" id="hud">
+    <div class="hud-tag">
+      <span class="hud-dot"></span>
+      <span>OPTIC-TRACK // WEAPON LINK</span>
+    </div>
+    <div class="hud-time" id="hud-time">--:--</div>
+    <div class="hud-meta">
+      <span id="hud-date">2077.00.00</span>
+      <span id="hud-status">LOCK: IDLE</span>
+    </div>
+    <div class="hud-bar">
+      <div class="hud-bar-fill" id="hud-charge"></div>
+    </div>
+  </div>
+
+  <!-- 预嵌入的本地 Base64 原画与无痕眼白贴图，确保 WKWebView file:// 下 WebGL 零跨域报错 -->
+  <script src="./assets/artwork-data.js"></script>
+  <script src="./assets/eyes-sclera-data.js"></script>
+  <script>
+    // ====== 赛博朋克壁纸参数配置 ======
+    const CONFIG = {
+      targetFPS: 60,          // 60fps 丝滑渲染（锁屏/休眠自动暂停省电）
+      showHUD: false,         // 是否显示左下角赛博极简时钟（默认隐藏；浏览器预览按 H 键切换）
+      rainCount: 95,          // 赛博霓虹雨滴数量
+      emberCount: 40,         // 飘浮霓虹余烬粒子数量
+      laserSight: true,       // 枪口微弱战术激光束
+      cursorLockRing: true,   // 武器高充能时显示极简全息锁定角标
+      enableGlitch: false,    // 默认关闭全屏故障闪烁，保证画面纯净稳定
+      eyeStrength: 1.0,       // 眼球追踪幅度 (0.6 ~ 1.3)
+      headStrength: 1.0,      // 头部联动偏转幅度 (0.5 ~ 1.4)
+      weaponStrength: 1.15    // 武器瞄准随动与互动特效强度 (0.6 ~ 1.4)
+    };
+
+    // 经像素网格与杏仁眼眶双层校准的原画特征点（4K 16:9 归一化坐标）
+    const RIG = {
+      imgAspect: 3840 / 2160,
+      zoomSafety: 1.028,
+      leftEye:  { cx: 0.4050, cy: 0.3510 },
+      rightEye: { cx: 0.5060, cy: 0.3105 },
+      faceCenter: { x: 0.456, y: 0.330 },
+      headPivot:  { x: 0.415, y: 0.560 },
+      weaponPivot: { x: 0.615, y: 0.900 },
+      weaponRing:  { x: 0.747, y: 0.542 },
+      weaponMuzzle:{ x: 0.775, y: 0.375 }
+    };
+
+    const glCanvas = document.getElementById('gl-canvas');
+    const fxCanvas = document.getElementById('fx-canvas');
+    const fx = fxCanvas.getContext('2d');
+    const hudEl = document.getElementById('hud');
+    const hudTimeEl = document.getElementById('hud-time');
+    const hudDateEl = document.getElementById('hud-date');
+    const hudStatusEl = document.getElementById('hud-status');
+    const hudChargeEl = document.getElementById('hud-charge');
+
+    hudEl.classList.toggle('is-hidden', !CONFIG.showHUD);
+
+    const gl = glCanvas.getContext('webgl', {
+      alpha: false,
+      antialias: false,
+      preserveDrawingBuffer: true,
+      powerPreference: 'default'
+    });
+
+    glCanvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+    });
+
+    // ====== WebGL 着色器：眼球追踪 + 自然眨眼 + 武器动态瞄准 + 呼吸/发丝飘动 + 霓虹脉动 + 2.5D 视差 ======
+    const VERT_SRC = `
+      attribute vec2 a_pos;
+      varying vec2 v_uv;
+      void main() {
+        v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+        gl_Position = vec4(a_pos, 0.0, 1.0);
+      }
+    `;
+
+    const FRAG_SRC = `
+      precision highp float;
+
+      uniform sampler2D u_tex;
+      uniform sampler2D u_scleraTex;
+      uniform vec2 u_texelSize;
+      uniform vec2 u_coverScale;
+      uniform float u_imgAspect;
+      uniform float u_time;
+      uniform vec2 u_mouse;         // 平滑后的鼠标归一化坐标 [0, 1]
+      uniform vec2 u_eyeShift;      // 刚体眼球平移向量 (imgUV 空间)
+      uniform vec2 u_headLook;      // 头部联动微偏转 [-1, 1]
+      uniform float u_blink;        // 眨眼进度 0.0(睁眼) -> 1.0(闭眼)
+      uniform float u_lidFollow;    // 眼睑随视线上下微动 [-1, 1]
+      uniform vec2 u_weaponDelta;   // 武器平移量 (imgUV 空间，含呼吸+瞄准+后坐力)
+      uniform float u_weaponAngle;  // 武器围绕握把支点的旋转角 (rad)
+      uniform float u_weaponCharge; // 武器充能/活跃度 [0, 1]
+      uniform float u_weaponPulse;  // 武器充能脉冲闪光 [0, 1]
+      uniform float u_glitch;       // 瞬时赛博故障色散强度 [0, 1]
+
+      varying vec2 v_uv;
+
+      // 轻量对比度自适应锐化（CAS 风格），让 4K 原画在 Mac Retina 屏上清晰通透无糊感
+      vec3 sampleCrisp(vec2 uv, float amount) {
+        vec3 c = texture2D(u_tex, uv).rgb;
+        vec3 n = texture2D(u_tex, uv + vec2(0.0, -u_texelSize.y)).rgb;
+        vec3 s = texture2D(u_tex, uv + vec2(0.0,  u_texelSize.y)).rgb;
+        vec3 e = texture2D(u_tex, uv + vec2( u_texelSize.x, 0.0)).rgb;
+        vec3 w = texture2D(u_tex, uv + vec2(-u_texelSize.x, 0.0)).rgb;
+        vec3 avg = (n + s + e + w) * 0.25;
+        vec3 minC = min(c, min(min(n, s), min(e, w)));
+        vec3 maxC = max(c, max(max(n, s), max(e, w)));
+        vec3 sharpened = c + (c - avg) * amount;
+        // 钳制在邻域极值附近，避免过锐白边
+        return clamp(sharpened, minC * 0.92, maxC * 1.06);
+      }
+
+      // 线段距离场（带宽高比校正，用于精准包裹手枪与前臂）
+      float sdSegment(vec2 p, vec2 a, vec2 b) {
+        vec2 pa = p - a;
+        vec2 ba = b - a;
+        float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+        return length(pa - ba * h);
+      }
+
+      // 宽高比校正旋转
+      vec2 rotateAround(vec2 p, vec2 pivot, float angle, float aspect) {
+        vec2 d = p - pivot;
+        d.x *= aspect;
+        float c = cos(angle);
+        float s = sin(angle);
+        vec2 r = vec2(d.x * c - d.y * s, d.x * s + d.y * c);
+        r.x /= aspect;
+        return pivot + r;
+      }
+
+      // 将 UV 转换到倾斜眼眶局部坐标系 (lx, ly)
+      vec2 toEyeLocal(vec2 uv, vec2 center, float tilt, float aspect) {
+        vec2 d = uv - center;
+        d.x *= aspect;
+        float c = cos(-tilt);
+        float s = sin(-tilt);
+        vec2 r = vec2(d.x * c - d.y * s, d.x * s + d.y * c);
+        r.x /= aspect;
+        return r;
+      }
+
+      // 精准杏仁眼眶遮罩（含眨眼与上下眼睑随视线微动，边缘抗锯齿）
+      // 返回: x = 睁眼可见眼眶遮罩, y = 眨眼闭睑遮罩, z = 上眼睑投影阴影系数
+      vec3 evalEyeAlmond(vec2 localP, float hw, float topH, float botH, float blink, float lidFollow) {
+        float t = localP.x / hw;
+        float t2 = t * t;
+        float insideX = 1.0 - smoothstep(0.92, 1.02, abs(t));
+        float arch = max(0.0, 1.0 - t2);
+
+        // 原始上/下眼睑弧线
+        float baseTop = -topH * arch;
+        float baseBot =  botH * arch;
+
+        // 眼睑随视线微动（下看微垂、上看微睁）
+        float openTop = baseTop + lidFollow * 0.0028 * arch;
+        // 眨眼时上眼睑平滑闭合至下眼睑
+        float curTop = mix(openTop, baseBot + 0.001, blink);
+
+        float edgeSoft = 0.0022;
+        float belowOpenTop = smoothstep(curTop - edgeSoft, curTop + edgeSoft, localP.y);
+        float aboveBot     = 1.0 - smoothstep(baseBot - edgeSoft, baseBot + edgeSoft, localP.y);
+        float openMask = insideX * belowOpenTop * aboveBot;
+
+        // 眨眼覆盖区域（位于原始睁眼上睑与当前闭合上睑之间）
+        float origInside = insideX
+          * smoothstep(baseTop - edgeSoft, baseTop + edgeSoft, localP.y)
+          * aboveBot;
+        float closedLidMask = origInside * (1.0 - belowOpenTop) * smoothstep(0.02, 0.15, blink);
+
+        // 上眼睑投射在眼球顶部的自然柔和阴影
+        float lidShadow = clamp(1.0 - (localP.y - curTop) / max(topH * 0.75, 0.005), 0.0, 1.0);
+        return vec3(openMask, closedLidMask, lidShadow);
+      }
+
+      // Live2D 级刚体眼球合成：使用独立无痕眼白贴图 + 完整刚体虹膜（含外围黑环），彻底杜绝旧黑框残留
+      vec3 compositeRigidEye(
+        vec3 baseCol,
+        vec2 eyeUV,
+        vec2 almondCenter,
+        float hw, float topH, float botH, float tilt,
+        vec2 irisCenter,
+        vec2 irisRadii,
+        float topClampY,
+        vec2 shift,
+        float blink,
+        float lidFollow,
+        float glowBoost
+      ) {
+        vec2 lp = toEyeLocal(eyeUV, almondCenter, tilt, u_imgAspect);
+        vec3 alm = evalEyeAlmond(lp, hw, topH, botH, blink, lidFollow);
+        float openMask = alm.x;
+        float lidMask  = alm.y;
+        float topShade = alm.z;
+
+        vec3 col = baseCol;
+
+        // 1) 在睁眼眼眶内，直接铺上 4K 无痕修复后的真实质感眼白层（原旧虹膜与外黑环已彻底抹净）
+        if (openMask > 0.001) {
+          vec2 patchUV = clamp((eyeUV - vec2(0.35, 0.26)) / vec2(0.21, 0.14), vec2(0.001), vec2(0.999));
+          vec3 cleanSclera = texture2D(u_scleraTex, patchUV).rgb;
+          col = mix(col, cleanSclera, openMask);
+
+          // 2) 将完整的「蓝色义眼虹膜 + 完整外黑环」作为 100% 刚体圆形平移到新位置并严密裁切在眼眶内
+          vec2 newIrisCenter = irisCenter + shift;
+          float newIrisD = length((eyeUV - newIrisCenter) / irisRadii);
+          float newIrisMask = (1.0 - smoothstep(0.84, 1.03, newIrisD)) * openMask;
+
+          if (newIrisMask > 0.001) {
+            vec2 sampleUV = eyeUV - shift;
+            sampleUV.y = max(sampleUV.y, topClampY);
+            vec3 irisTex = sampleCrisp(clamp(sampleUV, vec2(0.001), vec2(0.999)), 0.45);
+            irisTex *= (1.0 - 0.18 * topShade * topShade);
+
+            // 义眼辉光 + 灵动高光点全部在眼眶与虹膜内部严格裁剪
+            float irisGlow = exp(-newIrisD * newIrisD * 2.4) * glowBoost;
+            irisTex += vec3(0.06, 0.82, 1.0) * irisGlow;
+
+            vec2 hlPos = newIrisCenter + vec2(-irisRadii.x * 0.26, -irisRadii.y * 0.20);
+            float hlDist = length((eyeUV - hlPos) * vec2(u_imgAspect, 1.0));
+            float sparkle = exp(-hlDist * 420.0) * (0.45 + 0.15 * sin(u_time * 4.8));
+            irisTex += vec3(0.88, 0.99, 1.0) * sparkle;
+
+            col = mix(col, irisTex, newIrisMask);
+          }
+        }
+
+        // 3) 眨眼闭睑：用真实上眼睑皮肤/睫毛纹理柔和盖下
+        if (lidMask > 0.001) {
+          vec2 lidUV = clamp(eyeUV - vec2(0.0, 0.019 * blink + 0.005), vec2(0.001), vec2(0.999));
+          vec3 lidTex = texture2D(u_tex, lidUV).rgb * (0.82 - 0.15 * blink);
+          col = mix(col, lidTex, lidMask);
+        }
+
+        return col;
+      }
+
+      void main() {
+        // 1. 将屏幕 UV 映射到 16:9 原画 UV（object-fit: cover + 边缘安全缩放）
+        vec2 baseUV = (v_uv - 0.5) * u_coverScale + 0.5;
+        vec2 mOffset = u_mouse - 0.5;
+
+        // 2. 构建分层深度与区域遮罩
+        vec2 pAsp = vec2(baseUV.x * u_imgAspect, baseUV.y);
+
+        // 前景武器 + 手腕遮罩（上枪身 + 枪口 + 握把）
+        float dGunBody = sdSegment(pAsp, vec2(0.685 * u_imgAspect, 0.64), vec2(0.765 * u_imgAspect, 0.30)) - 0.145;
+        float dGunGrip = sdSegment(pAsp, vec2(0.555 * u_imgAspect, 0.92), vec2(0.665 * u_imgAspect, 0.65)) - 0.125;
+        float dGun = min(dGunBody, dGunGrip);
+        float gunMask = 1.0 - smoothstep(-0.02, 0.065, dGun);
+
+        // 人物主体遮罩（脸 + 头发 + 肩膀，排除背景）
+        float dHead = length((baseUV - vec2(0.41, 0.32)) / vec2(0.22, 0.33));
+        float dTorso = length((baseUV - vec2(0.39, 0.85)) / vec2(0.20, 0.32));
+        float charMask = max(1.0 - smoothstep(0.72, 1.15, dHead), 1.0 - smoothstep(0.72, 1.15, dTorso));
+        charMask = clamp(charMask * (1.0 - gunMask * 0.85), 0.0, 1.0);
+
+        // 3. 分层 2.5D 视差 + 更自然的头部联动偏转（眼睛先动，头部柔和跟转）
+        vec2 uv = baseUV;
+
+        // 背景深层视差
+        vec2 bgShift = mOffset * vec2(0.013, 0.0085) * (1.0 - charMask) * (1.0 - gunMask);
+
+        // 头部刚性旋转+轻微位移（脸部核心区保持 100% 刚体不扭曲！）
+        vec2 headPivot = vec2(0.415, 0.560);
+        float headAngle = -u_headLook.x * 0.036 + u_headLook.y * 0.008;
+        float headTurnMask = (1.0 - smoothstep(0.62, 1.08, dHead)) * (1.0 - gunMask);
+        vec2 headRotUV = rotateAround(baseUV, headPivot, headAngle, u_imgAspect);
+        vec2 headShiftDelta = (headRotUV - baseUV) * headTurnMask
+                            - u_headLook * vec2(0.0075, 0.0045) * headTurnMask;
+        vec2 charShift = -mOffset * vec2(0.0055, 0.0038) * charMask;
+        uv += bgShift + charShift + headShiftDelta;
+
+        // 4. 呼吸微动（躯干/肩部周期起伏）
+        float breath = sin(u_time * 1.45) * 0.0048;
+        float torsoMask = smoothstep(0.52, 0.78, baseUV.y) * charMask;
+        uv.y += breath * torsoMask;
+
+        // 5. 赛博雨风中的发丝流动 + 转头惯性飘动（仅作用于左右发梢，严密保护五官）
+        float faceProtect = 1.0 - smoothstep(0.115, 0.195, length((baseUV - vec2(0.455, 0.36)) * vec2(u_imgAspect, 1.0)));
+        float leftHair = (1.0 - smoothstep(0.0, 0.23, length((baseUV - vec2(0.24, 0.33)) / vec2(0.125, 0.24)))) * (1.0 - faceProtect);
+        float rightHair = (1.0 - smoothstep(0.0, 0.16, length((baseUV - vec2(0.56, 0.27)) / vec2(0.095, 0.17)))) * (1.0 - faceProtect);
+        float hairMask = clamp(leftHair + rightHair, 0.0, 1.0) * (1.0 - gunMask);
+        float windWave = sin(u_time * 2.3 + baseUV.y * 13.0 + baseUV.x * 6.0) * 0.0032
+                       + sin(u_time * 3.9 - baseUV.y * 21.0) * 0.0014;
+        uv.x += windWave * hairMask;
+        uv.y += cos(u_time * 2.0 + baseUV.x * 10.0) * 0.0013 * hairMask;
+
+        // 保存头部对齐后、武器混合前的面部 UV 用于刚体眼睛合成
+        vec2 eyeUV = uv;
+
+        // 6. 前景手枪动态变换（围绕手腕支点旋转 + 瞄准平移 + 充能微震 + 后坐力反馈）
+        vec2 weaponPivot = vec2(0.615, 0.900);
+        vec2 gunSampleUV = rotateAround(baseUV - u_weaponDelta, weaponPivot, -u_weaponAngle, u_imgAspect);
+        uv = mix(uv, gunSampleUV, gunMask);
+
+        // 7. 采样 4K 锐化基础画面 + 偶发轻量故障色散
+        vec2 clampedUV = clamp(uv, vec2(0.001), vec2(0.999));
+        vec3 col;
+        if (u_glitch > 0.005) {
+          float scanBand = step(0.86, sin(baseUV.y * 55.0 + u_time * 38.0));
+          float shift = (0.0035 + 0.006 * scanBand) * u_glitch;
+          float r = texture2D(u_tex, clamp(clampedUV + vec2(shift, 0.0), 0.001, 0.999)).r;
+          float g = sampleCrisp(clampedUV, 0.38).g;
+          float b = texture2D(u_tex, clamp(clampedUV - vec2(shift, 0.0), 0.001, 0.999)).b;
+          col = vec3(r, g, b);
+        } else {
+          col = sampleCrisp(clampedUV, 0.38);
+        }
+
+        // 8. Live2D 级刚体双眼合成（独立眼白底图 + 完整含黑环刚体虹膜 + 左右眼安全硬限位）
+        float eyePulse = (0.20 + 0.10 * sin(u_time * 3.1) + 0.24 * u_weaponCharge + 0.32 * u_weaponPulse) * (1.0 - u_blink);
+        if (gunMask < 0.5) {
+          vec2 shiftL = clamp(u_eyeShift, vec2(-0.0062, -0.0038), vec2(0.0082, 0.0032));
+          vec2 shiftR = clamp(u_eyeShift * vec2(0.86, 0.94), vec2(-0.0042, -0.0038), vec2(0.0072, 0.0032));
+
+          // 左眼（完整包裹蓝虹膜 + 外围黑环 radii = 0.0152, 0.0208）
+          col = compositeRigidEye(
+            col, eyeUV,
+            vec2(0.4085, 0.3532), 0.0305, 0.0152, 0.0152, -0.02,
+            vec2(0.4052, 0.3510), vec2(0.0152, 0.0208),
+            0.3365,
+            shiftL, u_blink, u_lidFollow, eyePulse
+          );
+          // 右眼（完整包裹蓝虹膜 + 外围黑环 radii = 0.0132, 0.0198）
+          col = compositeRigidEye(
+            col, eyeUV,
+            vec2(0.5112, 0.3118), 0.0245, 0.0165, 0.0162, -0.34,
+            vec2(0.5060, 0.3108), vec2(0.0132, 0.0198),
+            0.2955,
+            shiftR, u_blink, u_lidFollow, eyePulse
+          );
+        }
+
+        // 9. 赛博发光增强（武器红圈充能脉动 + 脉冲扫光 + 霓虹灯牌）
+
+        // 武器红圈 & 读数充能辉光（同步跟随武器变换！）
+        float ringDist = length((gunSampleUV - vec2(0.747, 0.542)) * vec2(u_imgAspect, 1.0));
+        float ringBand = exp(-abs(ringDist - 0.052) * 52.0);
+        float ringCore = exp(-ringDist * 16.0);
+        float chargeGlow = 0.28 + 0.18 * sin(u_time * 4.2) + 0.82 * u_weaponCharge + 1.10 * u_weaponPulse;
+        col += vec3(1.0, 0.22, 0.08) * (ringBand * 0.78 + ringCore * 0.24) * chargeGlow * gunMask;
+
+        // 武器能量扫描波（充能或脉冲时沿枪身从握把向枪口高速扫过！）
+        float scanWavePos = fract(u_time * (0.45 + u_weaponCharge * 0.95));
+        float gunAxis = clamp((0.82 - gunSampleUV.y) / 0.58, 0.0, 1.0);
+        float scanBand = exp(-abs(gunAxis - scanWavePos) * 24.0) * (0.14 * u_weaponCharge + 0.55 * u_weaponPulse);
+        col += vec3(0.10, 0.88, 1.0) * scanBand * gunMask;
+
+        // 武器侧面数字 "00" 荧光呼吸与过载闪亮
+        float digitsGlow = exp(-length((gunSampleUV - vec2(0.635, 0.525)) * vec2(u_imgAspect, 1.0)) * 18.0);
+        col += vec3(1.0, 0.32, 0.10) * digitsGlow * (0.16 + 0.42 * u_weaponCharge + 0.55 * u_weaponPulse) * gunMask;
+
+        // 枪口内部能量蓄能与脉冲闪光
+        float muzzleDist = length((gunSampleUV - vec2(0.775, 0.375)) * vec2(u_imgAspect, 1.0));
+        float muzzleGlow = exp(-muzzleDist * 26.0);
+        col += vec3(0.18, 0.92, 1.0) * muzzleGlow * (0.08 + 0.48 * u_weaponCharge + 0.95 * u_weaponPulse) * gunMask;
+
+        // 背景赛博霓虹灯牌轻微闪烁（左侧红灯 + 右上角 ARES 灯牌）
+        float flickerA = 0.5 + 0.5 * sin(u_time * 2.2) * (0.85 + 0.15 * sin(u_time * 27.0));
+        float leftNeon = exp(-length((baseUV - vec2(0.125, 0.34)) / vec2(0.09, 0.12)) * 2.6);
+        float aresNeon = exp(-length((baseUV - vec2(0.90, 0.15)) / vec2(0.12, 0.18)) * 2.4);
+        col += vec3(1.0, 0.16, 0.12) * leftNeon * 0.12 * flickerA * (1.0 - charMask);
+        col += vec3(1.0, 0.12, 0.28) * aresNeon * 0.15 * (0.5 + 0.5 * cos(u_time * 1.9)) * (1.0 - gunMask);
+
+        // 电影感轻微暗角
+        float vig = smoothstep(1.25, 0.35, length(v_uv - 0.5));
+        col *= (0.86 + 0.16 * vig);
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `;
+
+    function compileShader(type, src) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        console.error('Shader error:', gl.getShaderInfoLog(sh));
+      }
+      return sh;
+    }
+
+    const program = gl.createProgram();
+    gl.attachShader(program, compileShader(gl.VERTEX_SHADER, VERT_SRC));
+    gl.attachShader(program, compileShader(gl.FRAGMENT_SHADER, FRAG_SRC));
+    gl.linkProgram(program);
+    gl.useProgram(program);
+
+    const quad = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+      gl.STATIC_DRAW
+    );
+    const posLoc = gl.getAttribLocation(program, 'a_pos');
+    gl.enableVertexAttribArray(posLoc);
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+    const uniforms = {
+      tex: gl.getUniformLocation(program, 'u_tex'),
+      scleraTex: gl.getUniformLocation(program, 'u_scleraTex'),
+      texelSize: gl.getUniformLocation(program, 'u_texelSize'),
+      coverScale: gl.getUniformLocation(program, 'u_coverScale'),
+      imgAspect: gl.getUniformLocation(program, 'u_imgAspect'),
+      time: gl.getUniformLocation(program, 'u_time'),
+      mouse: gl.getUniformLocation(program, 'u_mouse'),
+      eyeShift: gl.getUniformLocation(program, 'u_eyeShift'),
+      headLook: gl.getUniformLocation(program, 'u_headLook'),
+      blink: gl.getUniformLocation(program, 'u_blink'),
+      lidFollow: gl.getUniformLocation(program, 'u_lidFollow'),
+      weaponDelta: gl.getUniformLocation(program, 'u_weaponDelta'),
+      weaponAngle: gl.getUniformLocation(program, 'u_weaponAngle'),
+      weaponCharge: gl.getUniformLocation(program, 'u_weaponCharge'),
+      weaponPulse: gl.getUniformLocation(program, 'u_weaponPulse'),
+      glitch: gl.getUniformLocation(program, 'u_glitch')
+    };
+
+    // ====== 双纹理加载（4K 主原画 + 无痕眼白修复贴图） ======
+    let textureReady = false;
+    let scleraReady = false;
+    let texWidth = 3840;
+    let texHeight = 2160;
+    const texture = gl.createTexture();
+    const scleraTexture = gl.createTexture();
+
+    const img = new Image();
+    img.onload = () => {
+      texWidth = img.naturalWidth || 3840;
+      texHeight = img.naturalHeight || 2160;
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      textureReady = true;
+    };
+    img.src = window.CYBER_ARTWORK_DATA_URL || './assets/artwork.jpg';
+
+    const scleraImg = new Image();
+    scleraImg.onload = () => {
+      gl.bindTexture(gl.TEXTURE_2D, scleraTexture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, scleraImg);
+      scleraReady = true;
+    };
+    scleraImg.src = window.CYBER_SCLERA_DATA_URL || './assets/eyes-sclera.jpg';
+
+    // ====== 屏幕尺寸与 Cover 坐标映射（完整支持 Mac 2x Retina 像素点对点渲染） ======
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+    let coverScale = [1, 1];
+
+    function computeCoverScale() {
+      const viewAspect = width / Math.max(height, 1);
+      let sx = 1.0;
+      let sy = 1.0;
+      if (viewAspect > RIG.imgAspect) {
+        sy = RIG.imgAspect / viewAspect;
+      } else {
+        sx = viewAspect / RIG.imgAspect;
+      }
+      coverScale = [sx / RIG.zoomSafety, sy / RIG.zoomSafety];
+    }
+
+    function imageUVToScreen(u, v) {
+      const sx = ((u - 0.5) / coverScale[0] + 0.5) * width;
+      const sy = ((v - 0.5) / coverScale[1] + 0.5) * height;
+      return { x: sx, y: sy };
+    }
+
+    function transformWeaponPoint(pt, deltaX, deltaY, angle) {
+      const dx = (pt.x - RIG.weaponPivot.x) * RIG.imgAspect;
+      const dy = pt.y - RIG.weaponPivot.y;
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      const rx = (dx * c - dy * s) / RIG.imgAspect;
+      const ry = dx * s + dy * c;
+      return {
+        x: RIG.weaponPivot.x + rx + deltaX,
+        y: RIG.weaponPivot.y + ry + deltaY
+      };
+    }
+
+    function resize() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+
+      glCanvas.width = Math.floor(width * dpr);
+      glCanvas.height = Math.floor(height * dpr);
+      gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+
+      fxCanvas.width = Math.floor(width * dpr);
+      fxCanvas.height = Math.floor(height * dpr);
+      fx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      computeCoverScale();
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // ====== 粒子系统：赛博斜雨 + 霓虹余烬 + 枪口火花 ======
+    const rainDrops = Array.from({ length: CONFIG.rainCount }, () => ({
+      x: Math.random() * 1.25 - 0.25,
+      y: Math.random(),
+      len: 16 + Math.random() * 36,
+      speed: 0.45 + Math.random() * 0.55,
+      alpha: 0.08 + Math.random() * 0.22,
+      hue: Math.random() > 0.72 ? '255, 70, 145' : '125, 235, 255'
+    }));
+
+    const embers = Array.from({ length: CONFIG.emberCount }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 0.9 + Math.random() * 2.2,
+      vx: (Math.random() - 0.35) * 0.015,
+      vy: -(0.012 + Math.random() * 0.028),
+      phase: Math.random() * Math.PI * 2,
+      color: Math.random() > 0.45 ? [255, 68, 128] : [0, 235, 255]
+    }));
+
+    const weaponSparks = [];
+    const shockwaves = [];
+
+    function spawnWeaponSpark(x, y, charge) {
+      if (weaponSparks.length > 34) return;
+      const angle = Math.random() * Math.PI * 2;
+      const speed = (32 + Math.random() * 95) * (0.65 + charge);
+      weaponSparks.push({
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 28,
+        life: 1.0,
+        decay: 1.5 + Math.random() * 1.5,
+        size: 1.2 + Math.random() * 2.0,
+        hot: Math.random() > 0.38
+      });
+    }
+
+    function spawnShockwave(x, y, maxRadius, color) {
+      if (shockwaves.length > 5) return;
+      shockwaves.push({
+        x, y,
+        r: 12,
+        maxR: maxRadius,
+        life: 1.0,
+        color
+      });
+    }
+
+    // ====== 鼠标状态、眨眼状态机、武器充能状态 ======
+    const mouse = {
+      tx: 0.5, ty: 0.5,
+      x: 0.5, y: 0.5,
+      prevTx: 0.5, prevTy: 0.5,
+      speed: 0,
+      lastMoveAt: performance.now()
+    };
+
+    function updateMouseTarget(nx, ny) {
+      const clampedX = Math.max(0, Math.min(1, nx));
+      const clampedY = Math.max(0, Math.min(1, ny));
+      const dist = Math.hypot(clampedX - mouse.tx, clampedY - mouse.ty);
+      mouse.speed = Math.min(1.0, mouse.speed * 0.65 + dist * 6.8);
+      // 鼠标快速甩动时触发一次武器战术能量脉冲 + 轻后坐微震（有冷却防止频繁触发）
+      if (dist > 0.085 && pulseCooldown <= 0) {
+        triggerWeaponPulse();
+      }
+      mouse.tx = clampedX;
+      mouse.ty = clampedY;
+      mouse.lastMoveAt = performance.now();
+    }
+
+    window.addEventListener('mousemove', (e) => {
+      updateMouseTarget(e.clientX / Math.max(width, 1), e.clientY / Math.max(height, 1));
+    });
+
+    // 浏览器预览时点击也能直接触发武器充能脉冲特效
+    window.addEventListener('mousedown', () => {
+      triggerWeaponPulse();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'h' || e.key === 'H') {
+        window.__wallpaperSetShowClock(!CONFIG.showHUD);
+      }
+    });
+
+    // ====== Mac 宿主标准通信钩子 ======
+    window.__wallpaperMouseMove = (nx, ny) => {
+      updateMouseTarget(nx, ny);
+    };
+
+    let pausedByHost = false;
+    let rafId = null;
+    let lastFrameTime = performance.now();
+    const frameInterval = 1000 / CONFIG.targetFPS;
+
+    window.__wallpaperSetPaused = (paused) => {
+      pausedByHost = Boolean(paused);
+      if (!pausedByHost && !document.hidden && rafId === null) {
+        lastFrameTime = performance.now();
+        rafId = requestAnimationFrame(loop);
+      }
+    };
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !pausedByHost && rafId === null) {
+        lastFrameTime = performance.now();
+        rafId = requestAnimationFrame(loop);
+      }
+    });
+
+    // 自然单次眨眼控制（彻底杜绝连眨，采用快闭慢睁非线性缓动）
+    let blinkValue = 0;
+    let blinkPhase = -1;       // < 0 表示睁眼等待中；>= 0 表示眨眼动画进度(秒)
+    const BLINK_CLOSE_DUR = 0.075;
+    const BLINK_HOLD_DUR  = 0.025;
+    const BLINK_OPEN_DUR  = 0.145;
+    const BLINK_TOTAL_DUR = BLINK_CLOSE_DUR + BLINK_HOLD_DUR + BLINK_OPEN_DUR;
+    let nextBlinkIn = 3.2 + Math.random() * 3.0;
+
+    // 轻量赛博故障色散脉冲
+    let glitchValue = 0;
+    let nextGlitchIn = 6.0 + Math.random() * 8.0;
+
+    // 灵动眼动弹簧物理 & 微眼动状态
+    let eyeShiftX = 0, eyeShiftY = 0;
+    let eyeVelX = 0, eyeVelY = 0;
+    let headLookX = 0, headLookY = 0;
+    let lidFollow = 0;
+    // 随机微眼跳（micro-saccade），让静止时眼神依然鲜活有神
+    let microX = 0, microY = 0;
+    let microTargetX = 0, microTargetY = 0;
+    let nextMicroIn = 0.9 + Math.random() * 1.4;
+    // 偶发短暂“瞥一眼”好奇心偏移
+    let glanceX = 0, glanceY = 0;
+    let glanceTimer = 0;
+    let nextGlanceIn = 5.5 + Math.random() * 5.0;
+
+    let weaponDeltaX = 0, weaponDeltaY = 0, weaponAngle = 0;
+    let weaponCharge = 0.15;
+    let weaponPulse = 0;
+    let weaponRecoil = 0;
+    let weaponRecoilVel = 0;
+    let pulseCooldown = 0;
+    let elapsed = 0;
+
+    function triggerWeaponPulse() {
+      weaponPulse = 1.0;
+      weaponRecoilVel = 1.85; // 触发后坐微震弹簧冲量
+      pulseCooldown = 1.15;
+      const ringImgPos = transformWeaponPoint(RIG.weaponRing, weaponDeltaX, weaponDeltaY, weaponAngle);
+      const muzzleImgPos = transformWeaponPoint(RIG.weaponMuzzle, weaponDeltaX, weaponDeltaY, weaponAngle);
+      const rScr = imageUVToScreen(ringImgPos.x, ringImgPos.y);
+      const mScr = imageUVToScreen(muzzleImgPos.x, muzzleImgPos.y);
+      const scaleRef = height / 1080;
+      spawnShockwave(rScr.x, rScr.y, 130 * scaleRef, '255, 78, 42');
+      spawnShockwave(mScr.x, mScr.y, 95 * scaleRef, '0, 240, 255');
+      for (let i = 0; i < 9; i++) {
+        spawnWeaponSpark(mScr.x, mScr.y, 1.0);
+      }
+    }
+
+    // HUD 时钟更新
+    let lastClockKey = '';
+    function updateHUDClock(force) {
+      if (!CONFIG.showHUD && !force) return;
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const ss = String(now.getSeconds()).padStart(2, '0');
+      const key = `${hh}:${mm}:${ss}`;
+      if (!force && key === lastClockKey) return;
+      lastClockKey = key;
+
+      hudTimeEl.textContent = `${hh}:${mm}`;
+      const yyyy = now.getFullYear();
+      const mo = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      hudDateEl.textContent = `${yyyy}.${mo}.${dd} // ${ss}`;
+    }
+
+    window.__wallpaperSetShowClock = (show) => {
+      CONFIG.showHUD = Boolean(show);
+      hudEl.classList.toggle('is-hidden', !CONFIG.showHUD);
+      if (CONFIG.showHUD) {
+        updateHUDClock(true);
+      }
+    };
+
+    updateHUDClock();
+    setInterval(updateHUDClock, 500);
+
+    // ====== 每帧更新与渲染 ======
+    function step(dt, nowMs) {
+      elapsed += dt;
+
+      // 鼠标衰减与待机自主微巡视（超过 8 秒没动鼠标，眼睛与武器自动温柔巡视）
+      mouse.speed *= Math.pow(0.08, dt);
+      const idleSec = (nowMs - mouse.lastMoveAt) / 1000;
+      let aimX = mouse.tx;
+      let aimY = mouse.ty;
+      if (idleSec > 8.0) {
+        const blend = Math.min(1, (idleSec - 8.0) / 2.5);
+        const autoX = 0.5 + Math.sin(elapsed * 0.42) * 0.28 + Math.sin(elapsed * 0.17) * 0.12;
+        const autoY = 0.42 + Math.cos(elapsed * 0.35) * 0.16;
+        aimX = mouse.tx * (1 - blend) + autoX * blend;
+        aimY = mouse.ty * (1 - blend) + autoY * blend;
+      }
+
+      const smooth = 1 - Math.exp(-dt * 8.5);
+      mouse.x += (aimX - mouse.x) * smooth;
+      mouse.y += (aimY - mouse.y) * smooth;
+
+      // 1. 灵动眼神系统：非线性聚焦曲线 + 弹簧眼跳物理 + 微眼动呼吸 + 头部轻微联动
+      // 微眼跳更新（即使鼠标静止，瞳孔也会有极细腻的自然生命感微动）
+      nextMicroIn -= dt;
+      if (nextMicroIn <= 0) {
+        const ang = Math.random() * Math.PI * 2;
+        const mag = 0.0006 + Math.random() * 0.0014;
+        microTargetX = Math.cos(ang) * mag;
+        microTargetY = Math.sin(ang) * mag * 0.7;
+        nextMicroIn = 0.65 + Math.random() * 1.7;
+      }
+      const microLerp = 1 - Math.exp(-dt * 14.0);
+      microX += (microTargetX - microX) * microLerp;
+      microY += (microTargetY - microY) * microLerp;
+
+      // 鼠标停住超过 2.5 秒时，偶尔灵动地轻瞥一下周边或武器方向再回看
+      if (idleSec > 2.5 && idleSec < 8.0) {
+        if (glanceTimer > 0) {
+          glanceTimer -= dt;
+          if (glanceTimer <= 0) {
+            glanceX = 0;
+            glanceY = 0;
+            nextGlanceIn = 4.5 + Math.random() * 5.0;
+          }
+        } else {
+          nextGlanceIn -= dt;
+          if (nextGlanceIn <= 0) {
+            glanceX = (Math.random() - 0.42) * 0.0055;
+            glanceY = (Math.random() - 0.5) * 0.0028;
+            glanceTimer = 0.75 + Math.random() * 0.9;
+          }
+        }
+      } else {
+        glanceX *= Math.pow(0.05, dt);
+        glanceY *= Math.pow(0.05, dt);
+      }
+
+      // 使用 tanh 柔化曲线 + 严格椭圆边界限位（无论怎么快速左右甩鼠标，眼球绝不会飞出眼眶！）
+      const rawDX = (mouse.x - RIG.faceCenter.x) * 2.2;
+      const rawDY = (mouse.y - RIG.faceCenter.y) * 2.2;
+      const softX = Math.tanh(rawDX);
+      const softY = Math.tanh(rawDY);
+      const breathEyeY = Math.sin(elapsed * 1.45) * 0.00035;
+
+      const maxLeft  = 0.0066;
+      const maxRight = 0.0082;
+      const maxUp    = 0.0038;
+      const maxDown  = 0.0032;
+
+      const rawTargetX = (softX < 0 ? softX * maxLeft : softX * maxRight) * CONFIG.eyeStrength + microX + glanceX;
+      const rawTargetY = (softY < 0 ? softY * maxUp : softY * maxDown) * CONFIG.eyeStrength + microY + glanceY + breathEyeY;
+      const targetEyeX = Math.max(-maxLeft, Math.min(maxRight, rawTargetX));
+      const targetEyeY = Math.max(-maxUp, Math.min(maxDown, rawTargetY));
+
+      // 临界阻尼弹簧物理（迅捷灵动但绝不剧烈过冲飞出眼角！）
+      const stiffness = 155.0;
+      const damping = 26.5;
+      const ax = (targetEyeX - eyeShiftX) * stiffness - eyeVelX * damping;
+      const ay = (targetEyeY - eyeShiftY) * stiffness - eyeVelY * damping;
+      eyeVelX += ax * dt;
+      eyeVelY += ay * dt;
+      eyeShiftX = Math.max(-maxLeft, Math.min(maxRight, eyeShiftX + eyeVelX * dt));
+      eyeShiftY = Math.max(-maxUp, Math.min(maxDown, eyeShiftY + eyeVelY * dt));
+
+      // 头部跟随视线轻微延迟偏转（眼睛先动、头部柔和跟转，自然有生命感）
+      const headLerp = 1 - Math.exp(-dt * 4.5);
+      headLookX += (softX * CONFIG.headStrength - headLookX) * headLerp;
+      headLookY += (softY * CONFIG.headStrength - headLookY) * headLerp;
+
+      // 眼睑随视线上下微动（向下看微垂，向上看微睁）
+      const lidLerp = 1 - Math.exp(-dt * 8.0);
+      lidFollow += (softY - lidFollow) * lidLerp;
+
+      // 2. 自然单次眨眼状态机（绝不连眨，快闭 + 极短停顿 + 柔和睁开）
+      if (blinkPhase < 0) {
+        nextBlinkIn -= dt;
+        if (nextBlinkIn <= 0) {
+          blinkPhase = 0;
+        }
+        blinkValue = 0;
+      } else {
+        blinkPhase += dt;
+        if (blinkPhase < BLINK_CLOSE_DUR) {
+          const t = blinkPhase / BLINK_CLOSE_DUR;
+          blinkValue = t * t; // 加速闭眼
+        } else if (blinkPhase < BLINK_CLOSE_DUR + BLINK_HOLD_DUR) {
+          blinkValue = 1.0;
+        } else if (blinkPhase < BLINK_TOTAL_DUR) {
+          const t = (blinkPhase - BLINK_CLOSE_DUR - BLINK_HOLD_DUR) / BLINK_OPEN_DUR;
+          blinkValue = 1.0 - (1.0 - Math.pow(1.0 - t, 2.2)); // 舒缓睁眼
+        } else {
+          blinkPhase = -1;
+          blinkValue = 0;
+          nextBlinkIn = 4.6 + Math.random() * 4.2; // 严格保证间隔 4.6 ~ 8.8 秒
+        }
+      }
+
+      // 3. 前景赛博手枪动态：呼吸悬停 + 鼠标瞄准旋转 + 充能微震 + 战术脉冲后坐力弹簧
+      pulseCooldown = Math.max(0, pulseCooldown - dt);
+      weaponPulse = Math.max(0, weaponPulse - dt * 2.6);
+
+      // 武器后坐微震弹簧
+      const rAcc = -weaponRecoil * 260.0 - weaponRecoilVel * 18.0;
+      weaponRecoilVel += rAcc * dt;
+      weaponRecoil += weaponRecoilVel * dt;
+
+      const gunDistToMouse = Math.hypot(mouse.x - RIG.weaponRing.x, mouse.y - RIG.weaponRing.y);
+      const nearGun = Math.max(0, 1.0 - gunDistToMouse / 0.38);
+      const targetCharge = Math.min(1.0, 0.16 + nearGun * 0.65 + mouse.speed * 0.55 + weaponPulse * 0.5);
+      weaponCharge += (targetCharge - weaponCharge) * (1 - Math.exp(-dt * 5.2));
+
+      // 持续战术呼吸晃动 + 随鼠标瞄准偏移与倾角 + 脉冲后坐微仰
+      const swayX = Math.sin(elapsed * 1.15) * 0.0048 + Math.cos(elapsed * 0.65) * 0.0024;
+      const swayY = Math.cos(elapsed * 1.45) * 0.0058;
+      const swayAngle = Math.sin(elapsed * 0.95) * 0.017;
+
+      const buzz = weaponCharge > 0.55 ? (Math.sin(elapsed * 54.0) * 0.0012 * (weaponCharge - 0.55)) : 0;
+      const recoilX = -weaponRecoil * 0.0045;
+      const recoilY =  weaponRecoil * 0.0075;
+      const recoilAng = -weaponRecoil * 0.038;
+
+      const aimDeltaX = (mouse.x - 0.5) * 0.025 * CONFIG.weaponStrength;
+      const aimDeltaY = (mouse.y - 0.5) * 0.018 * CONFIG.weaponStrength;
+      const aimAngle  = ((mouse.x - 0.55) * 0.062 - (mouse.y - 0.5) * 0.028) * CONFIG.weaponStrength;
+
+      const wLerp = 1 - Math.exp(-dt * 7.0);
+      weaponDeltaX += (swayX + aimDeltaX + buzz + recoilX - weaponDeltaX) * wLerp;
+      weaponDeltaY += (swayY + aimDeltaY + recoilY - weaponDeltaY) * wLerp;
+      weaponAngle  += (swayAngle + aimAngle + recoilAng - weaponAngle) * wLerp;
+
+      // 4. 偶发轻量赛博故障色散
+      if (CONFIG.enableGlitch) {
+        nextGlitchIn -= dt;
+        if (nextGlitchIn <= 0) {
+          glitchValue = 0.55 + Math.random() * 0.45;
+          nextGlitchIn = 7.0 + Math.random() * 11.0;
+        }
+        glitchValue = Math.max(0, glitchValue - dt * 3.8);
+      }
+
+      // 更新左下角 HUD 充能条与状态文案
+      if (CONFIG.showHUD) {
+        hudChargeEl.style.width = `${Math.round(22 + weaponCharge * 78)}%`;
+        hudStatusEl.textContent = weaponCharge > 0.62
+          ? 'LOCK: OVERCHARGE'
+          : (idleSec > 8.0 ? 'LOCK: AUTOSCAN' : 'LOCK: TRACKING');
+      }
+
+      // 5. 渲染 WebGL 主画面
+      if (textureReady && scleraReady) {
+        gl.useProgram(program);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.uniform1i(uniforms.tex, 0);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, scleraTexture);
+        gl.uniform1i(uniforms.scleraTex, 1);
+        gl.uniform2f(uniforms.texelSize, 1.0 / texWidth, 1.0 / texHeight);
+        gl.uniform2f(uniforms.coverScale, coverScale[0], coverScale[1]);
+        gl.uniform1f(uniforms.imgAspect, RIG.imgAspect);
+        gl.uniform1f(uniforms.time, elapsed);
+        gl.uniform2f(uniforms.mouse, mouse.x, mouse.y);
+        gl.uniform2f(uniforms.eyeShift, eyeShiftX, eyeShiftY);
+        gl.uniform2f(uniforms.headLook, headLookX, headLookY);
+        gl.uniform1f(uniforms.blink, blinkValue);
+        gl.uniform1f(uniforms.lidFollow, lidFollow);
+        gl.uniform2f(uniforms.weaponDelta, weaponDeltaX, weaponDeltaY);
+        gl.uniform1f(uniforms.weaponAngle, weaponAngle);
+        gl.uniform1f(uniforms.weaponCharge, weaponCharge);
+        gl.uniform1f(uniforms.weaponPulse, weaponPulse);
+        gl.uniform1f(uniforms.glitch, glitchValue);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
+
+      // 6. 渲染 2D Canvas 赛博特效层（全息手枪准星、激光束、斜雨、霓虹余烬、义眼星芒）
+      renderFXOverlay(dt);
+    }
+
+    function renderFXOverlay(dt) {
+      fx.clearRect(0, 0, width, height);
+
+      // 计算与 WebGL 严丝合缝同步的武器红圈与枪口屏幕坐标
+      const ringImgPos = transformWeaponPoint(RIG.weaponRing, weaponDeltaX, weaponDeltaY, weaponAngle);
+      const muzzleImgPos = transformWeaponPoint(RIG.weaponMuzzle, weaponDeltaX, weaponDeltaY, weaponAngle);
+      const ringScr = imageUVToScreen(ringImgPos.x, ringImgPos.y);
+      const muzzleScr = imageUVToScreen(muzzleImgPos.x, muzzleImgPos.y);
+
+      const scaleRef = height / 1080;
+
+      // A. 手枪侧面全息旋转能量环（精准贴合原画橙红圆环并随武器同步摆动！）
+      fx.save();
+      fx.globalCompositeOperation = 'lighter';
+      fx.translate(ringScr.x, ringScr.y);
+      fx.rotate(weaponAngle);
+
+      const ringR = 54 * scaleRef / coverScale[1];
+      const rotSpeed = 0.8 + weaponCharge * 2.8;
+
+      // 外圈旋转分段全息弧 + 战术刻度线
+      fx.lineWidth = 2.0 * scaleRef;
+      fx.strokeStyle = `rgba(255, 86, 48, ${(0.35 + weaponCharge * 0.55 + weaponPulse * 0.35).toFixed(3)})`;
+      fx.shadowColor = 'rgba(255, 64, 32, 0.85)';
+      fx.shadowBlur = (14 + weaponPulse * 14) * scaleRef;
+      for (let i = 0; i < 3; i++) {
+        const a0 = elapsed * rotSpeed + i * (Math.PI * 2 / 3);
+        fx.beginPath();
+        fx.arc(0, 0, ringR * (1.06 + weaponPulse * 0.08), a0, a0 + 1.15);
+        fx.stroke();
+      }
+
+      // 外围细微刻度（高充能时浮现）
+      if (weaponCharge > 0.25) {
+        const tickAlpha = Math.min(0.65, (weaponCharge - 0.25) * 0.9);
+        fx.lineWidth = 1.1 * scaleRef;
+        fx.strokeStyle = `rgba(255, 130, 80, ${tickAlpha.toFixed(3)})`;
+        for (let k = 0; k < 12; k++) {
+          const ta = elapsed * 0.35 + k * (Math.PI / 6);
+          const r1 = ringR * 1.18;
+          const r2 = ringR * (k % 3 === 0 ? 1.29 : 1.23);
+          fx.beginPath();
+          fx.moveTo(Math.cos(ta) * r1, Math.sin(ta) * r1);
+          fx.lineTo(Math.cos(ta) * r2, Math.sin(ta) * r2);
+          fx.stroke();
+        }
+      }
+
+      // 内圈反向旋转细青色战术环
+      fx.lineWidth = 1.2 * scaleRef;
+      fx.strokeStyle = `rgba(0, 240, 255, ${(0.18 + weaponCharge * 0.52 + weaponPulse * 0.3).toFixed(3)})`;
+      fx.shadowColor = 'rgba(0, 240, 255, 0.8)';
+      fx.shadowBlur = 10 * scaleRef;
+      for (let i = 0; i < 4; i++) {
+        const a0 = -elapsed * (rotSpeed * 1.35) + i * (Math.PI / 2);
+        fx.beginPath();
+        fx.arc(0, 0, ringR * 0.78, a0, a0 + 0.55);
+        fx.stroke();
+      }
+      fx.restore();
+
+      // A2. 战术能量脉冲扩散环（快甩鼠标或过载触发）
+      if (shockwaves.length > 0) {
+        fx.save();
+        fx.globalCompositeOperation = 'lighter';
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.life -= dt * 2.4;
+          if (sw.life <= 0) {
+            shockwaves.splice(i, 1);
+            continue;
+          }
+          const progress = 1 - sw.life;
+          const radius = 14 + (sw.maxR - 14) * (1 - Math.pow(1 - progress, 3));
+          fx.strokeStyle = `rgba(${sw.color}, ${(sw.life * 0.65).toFixed(3)})`;
+          fx.lineWidth = (2.4 * sw.life + 0.6) * scaleRef;
+          fx.beginPath();
+          fx.arc(sw.x, sw.y, radius, 0, Math.PI * 2);
+          fx.stroke();
+        }
+        fx.restore();
+      }
+
+      // A3. 高充能时在鼠标附近显现极轻量的赛博锁定角标（不遮挡视线，鼠标静止自动隐去）
+      if (CONFIG.cursorLockRing && weaponCharge > 0.42) {
+        const lockAlpha = Math.min(0.45, (weaponCharge - 0.42) * 0.85);
+        const cx = mouse.x * width;
+        const cy = mouse.y * height;
+        const br = (22 - weaponCharge * 5) * scaleRef;
+        const corner = 6 * scaleRef;
+        fx.save();
+        fx.globalCompositeOperation = 'lighter';
+        fx.strokeStyle = `rgba(0, 240, 255, ${lockAlpha.toFixed(3)})`;
+        fx.lineWidth = 1.2 * scaleRef;
+        for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          fx.beginPath();
+          fx.moveTo(cx + sx * br, cy + sy * (br - corner));
+          fx.lineTo(cx + sx * br, cy + sy * br);
+          fx.lineTo(cx + sx * (br - corner), cy + sy * br);
+          fx.stroke();
+        }
+        fx.restore();
+      }
+
+      // B. 枪口能量蓄能 + 极细战术激光束（朝向鼠标微弱偏移）
+      if (CONFIG.laserSight) {
+        const cursorX = mouse.x * width;
+        const cursorY = mouse.y * height;
+        const beamAlpha = 0.05 + weaponCharge * 0.14;
+
+        fx.save();
+        fx.globalCompositeOperation = 'lighter';
+        const grad = fx.createLinearGradient(muzzleScr.x, muzzleScr.y, cursorX, cursorY);
+        grad.addColorStop(0, `rgba(255, 65, 95, ${(beamAlpha * 1.6).toFixed(3)})`);
+        grad.addColorStop(0.35, `rgba(0, 238, 255, ${(beamAlpha * 0.85).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(0, 238, 255, 0)');
+        fx.strokeStyle = grad;
+        fx.lineWidth = (1.1 + weaponCharge * 1.0) * scaleRef;
+        fx.beginPath();
+        fx.moveTo(muzzleScr.x, muzzleScr.y);
+        fx.lineTo(cursorX, cursorY);
+        fx.stroke();
+
+        // 枪口柔和能量核
+        const mGrad = fx.createRadialGradient(
+          muzzleScr.x, muzzleScr.y, 0,
+          muzzleScr.x, muzzleScr.y, 44 * scaleRef * (0.7 + weaponCharge * 0.6)
+        );
+        mGrad.addColorStop(0, `rgba(120, 245, 255, ${(0.18 + weaponCharge * 0.35).toFixed(3)})`);
+        mGrad.addColorStop(0.45, `rgba(255, 55, 110, ${(0.08 + weaponCharge * 0.22).toFixed(3)})`);
+        mGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        fx.fillStyle = mGrad;
+        fx.beginPath();
+        fx.arc(muzzleScr.x, muzzleScr.y, 44 * scaleRef * (0.7 + weaponCharge * 0.6), 0, Math.PI * 2);
+        fx.fill();
+        fx.restore();
+      }
+
+      // 高充能时从手枪能量环与枪口溢出少量赛博电火花
+      if (Math.random() < 0.18 + weaponCharge * 0.55) {
+        const fromMuzzle = Math.random() > 0.5;
+        const p = fromMuzzle ? muzzleScr : ringScr;
+        spawnWeaponSpark(
+          p.x + (Math.random() - 0.5) * 28 * scaleRef,
+          p.y + (Math.random() - 0.5) * 28 * scaleRef,
+          weaponCharge
+        );
+      }
+
+      fx.save();
+      fx.globalCompositeOperation = 'lighter';
+      for (let i = weaponSparks.length - 1; i >= 0; i--) {
+        const sp = weaponSparks[i];
+        sp.life -= sp.decay * dt;
+        if (sp.life <= 0) {
+          weaponSparks.splice(i, 1);
+          continue;
+        }
+        sp.x += sp.vx * dt;
+        sp.y += sp.vy * dt;
+        sp.vy += 45 * dt;
+        fx.fillStyle = sp.hot
+          ? `rgba(255, 115, 65, ${(sp.life * 0.85).toFixed(3)})`
+          : `rgba(80, 245, 255, ${(sp.life * 0.85).toFixed(3)})`;
+        fx.beginPath();
+        fx.arc(sp.x, sp.y, sp.size * sp.life * scaleRef, 0, Math.PI * 2);
+        fx.fill();
+      }
+      fx.restore();
+
+      // （义眼辉光与眼神高光已移入 WebGL 着色器并严格裁剪在杏仁眼眶内部，不再在 2D 层重复绘制）
+
+      // D. 赛博斜雨（角度与原画一致：左上往右下倾斜）
+      fx.save();
+      fx.lineCap = 'round';
+      for (const drop of rainDrops) {
+        drop.y += drop.speed * dt;
+        drop.x += drop.speed * 0.34 * dt; // 精准贴合原画斜雨角度
+        if (drop.y > 1.08 || drop.x > 1.15) {
+          drop.y = -0.08 - Math.random() * 0.25;
+          drop.x = Math.random() * 1.2 - 0.32;
+        }
+        const x1 = drop.x * width;
+        const y1 = drop.y * height;
+        const x2 = x1 + drop.len * 0.34 * scaleRef;
+        const y2 = y1 + drop.len * scaleRef;
+
+        fx.strokeStyle = `rgba(${drop.hue}, ${drop.alpha.toFixed(3)})`;
+        fx.lineWidth = 1.05 * scaleRef;
+        fx.beginPath();
+        fx.moveTo(x1, y1);
+        fx.lineTo(x2, y2);
+        fx.stroke();
+      }
+      fx.restore();
+
+      // E. 飘浮霓虹余烬 / 光斑粒子
+      fx.save();
+      fx.globalCompositeOperation = 'lighter';
+      for (const e of embers) {
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        if (e.y < -0.05) {
+          e.y = 1.05;
+          e.x = Math.random();
+        }
+        if (e.x < -0.05) e.x = 1.05;
+        if (e.x > 1.05) e.x = -0.05;
+
+        const tw = 0.45 + 0.55 * Math.sin(elapsed * 2.4 + e.phase);
+        const px = e.x * width + (mouse.x - 0.5) * 28 * (e.r / 2.5);
+        const py = e.y * height + (mouse.y - 0.5) * 20 * (e.r / 2.5);
+        const [r, g, b] = e.color;
+        const rad = e.r * 3.4 * scaleRef;
+
+        const eg = fx.createRadialGradient(px, py, 0, px, py, rad);
+        eg.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${(0.55 * tw).toFixed(3)})`);
+        eg.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+        fx.fillStyle = eg;
+        fx.beginPath();
+        fx.arc(px, py, rad, 0, Math.PI * 2);
+        fx.fill();
+      }
+      fx.restore();
+    }
+
+    function loop(now) {
+      if (pausedByHost || document.hidden) {
+        rafId = null;
+        return;
+      }
+      const deltaMs = now - lastFrameTime;
+      if (deltaMs >= frameInterval - 1.5) {
+        lastFrameTime = now;
+        // 限制单帧最大 dt（防止刚从休眠/切屏恢复时弹簧物理过冲）
+        const dt = Math.min(deltaMs, 40) / 1000;
+        step(dt, now);
+      }
+      rafId = requestAnimationFrame(loop);
+    }
+
+    lastFrameTime = performance.now();
+    rafId = requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
