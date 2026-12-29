@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>龙猫星夜 · 吉卜力微风</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #080b12;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", sans-serif;
+    }
+
+    #gl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      background: #080b12 url('./assets/artwork.jpg') center / cover no-repeat;
+    }
+
+    #fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      pointer-events: none;
+    }
+
+    #clock-hud {
+      position: fixed;
+      left: 44px;
+      bottom: 38px;
+      pointer-events: none;
+      color: rgba(244, 248, 255, 0.94);
+      text-shadow:
+        0 2px 22px rgba(6, 14, 30, 0.55),
+        0 1px 4px rgba(6, 14, 30, 0.35);
+      transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    #clock-hud.hidden {
+      display: none;
+      opacity: 0;
+      transform: translateY(6px);
+    }
+
+    #clock-time {
+      font-size: clamp(44px, 4.4vw, 68px);
+      font-weight: 200;
+      letter-spacing: -0.025em;
+      line-height: 1.02;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #clock-date {
+      margin-top: 6px;
+      padding-left: 3px;
+      font-size: clamp(12px, 1.0vw, 14px);
+      font-weight: 400;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(212, 230, 255, 0.84);
+      -webkit-font-smoothing: antialiased;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <canvas id="fx-canvas"></canvas>
+
+  <div id="clock-hud" class="hidden" aria-hidden="true">
+    <div id="clock-time">--:--</div>
+    <div id="clock-date">---</div>
+  </div>
+
+  <script src="./assets/artwork-data.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const CONFIG = {
+        showHUD: false,
+        targetFPS: 60,
+        maxDPR: 2.0,
+        zoomSafety: 1.028,
+        casSharpness: 0.34,
+        imgWidth: 3840,
+        imgHeight: 2160,
+        parallaxDamping: 5.2,
+        starCount: 92,
+        fireflyCount: 44,
+      };
+
+      const glCanvas = document.getElementById('gl-canvas');
+      const fxCanvas = document.getElementById('fx-canvas');
+      const fxCtx = fxCanvas.getContext('2d', { alpha: true });
+      const hudEl = document.getElementById('clock-hud');
+      const timeEl = document.getElementById('clock-time');
+      const dateEl = document.getElementById('clock-date');
+
+      // -----------------------------------------------------------------------
+      // Minimalist Corner Clock HUD (hidden by default; H or host hook toggles)
+      // -----------------------------------------------------------------------
+      const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      let lastMinuteKey = '';
+
+      function syncHudVisibility() {
+        hudEl.classList.toggle('hidden', !CONFIG.showHUD);
+      }
+      syncHudVisibility();
+
+      function updateClock(force) {
+        if (!CONFIG.showHUD && !force) return;
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const key = hh + ':' + mm + ':' + now.getDate();
+        if (!force && key === lastMinuteKey) return;
+        lastMinuteKey = key;
+        timeEl.textContent = hh + ':' + mm;
+        dateEl.textContent = WEEKDAYS[now.getDay()] + ' \u00b7 ' + MONTHS[now.getMonth()] + ' ' + now.getDate();
+      }
+      updateClock();
+      setInterval(updateClock, 1000);
+
+      window.__wallpaperSetShowClock = (show) => {
+        CONFIG.showHUD = Boolean(show);
+        syncHudVisibility();
+        if (CONFIG.showHUD) updateClock(true);
+      };
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'h' || e.key === 'H') {
+          window.__wallpaperSetShowClock(!CONFIG.showHUD);
+        }
+      });
+
+      // -----------------------------------------------------------------------
+      // Calibrated Scene Geometry (mirrors GLSL 1:1)
+      // -----------------------------------------------------------------------
+      let viewW = window.innerWidth || 1920;
+      let viewH = window.innerHeight || 1080;
+      let dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+
+      function clamp01(v) {
+        return Math.max(0, Math.min(1, v));
+      }
+
+      // Moonlit camphor canopy silhouette y(x) across the bottom dome
+      function getCanopyY(x) {
+        const dx = (x - 0.50) / 0.52;
+        const dome = 0.525 + 0.285 * dx * dx;
+        const bumps =
+          Math.sin(x * 16.5 + 0.4) * 0.016 +
+          Math.cos(x * 29.0 - 1.1) * 0.009;
+        return Math.min(0.84, dome + bumps);
+      }
+
+      function imageToScreenPx(ix, iy) {
+        const screenAspect = viewW / Math.max(viewH, 1);
+        const imgAspect = CONFIG.imgWidth / CONFIG.imgHeight;
+        let cx = (ix - 0.5) * CONFIG.zoomSafety;
+        let cy = (iy - 0.5) * CONFIG.zoomSafety;
+        if (screenAspect > imgAspect) {
+          cy *= screenAspect / imgAspect;
+        } else {
+          cx *= imgAspect / screenAspect;
+        }
+        return { x: (cx + 0.5) * viewW, y: (cy + 0.5) * viewH };
+      }
+
+      // -----------------------------------------------------------------------
+      // WebGL Setup (macOS WKWebView safe + 5-tap CAS + Treetop Breeze)
+      // -----------------------------------------------------------------------
+      const gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        preserveDrawingBuffer: true,
+        powerPreference: 'default',
+      });
+
+      let glReady = false;
+      let contextLost = false;
+      let program = null;
+      let texture = null;
+      let uniforms = null;
+
+      glCanvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        contextLost = true;
+      }, false);
+
+      glCanvas.addEventListener('webglcontextrestored', () => {
+        contextLost = false;
+        initWebGL();
+      }, false);
+
+      const VERT_SRC = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      const FRAG_SRC = `
+        precision highp float;
+
+        uniform sampler2D u_tex;
+        uniform vec2 u_resolution;
+        uniform vec2 u_imgSize;
+        uniform float u_time;
+        uniform vec2 u_mouse;
+        uniform float u_breeze;
+        uniform float u_zoomSafety;
+        uniform float u_sharpness;
+
+        varying vec2 v_uv;
+
+        float hash12(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }
+
+        float ellipseMask(vec2 p, vec2 c, vec2 r, float inner, float outer) {
+          float d = length((p - c) / r);
+          return 1.0 - smoothstep(inner, outer, d);
+        }
+
+        vec2 toCoverUv(vec2 screenUv) {
+          float screenAspect = u_resolution.x / max(u_resolution.y, 1.0);
+          float imgAspect = u_imgSize.x / max(u_imgSize.y, 1.0);
+          vec2 centered = screenUv - 0.5;
+          if (screenAspect > imgAspect) {
+            centered.y *= imgAspect / screenAspect;
+          } else {
+            centered.x *= screenAspect / imgAspect;
+          }
+          centered /= u_zoomSafety;
+          return centered + 0.5;
+        }
+
+        float getCanopyY(float x) {
+          float dx = (x - 0.50) / 0.52;
+          float dome = 0.525 + 0.285 * dx * dx;
+          float bumps = sin(x * 16.5 + 0.4) * 0.016 + cos(x * 29.0 - 1.1) * 0.009;
+          return min(0.84, dome + bumps);
+        }
+
+        // 5-tap Contrast Adaptive Sharpening
+        vec3 sampleCrisp(vec2 uv, float amount) {
+          vec2 texel = 1.0 / u_imgSize;
+          vec3 c = texture2D(u_tex, uv).rgb;
+          if (amount <= 0.001) return c;
+
+          vec3 n = texture2D(u_tex, uv + vec2(0.0, -texel.y)).rgb;
+          vec3 s = texture2D(u_tex, uv + vec2(0.0,  texel.y)).rgb;
+          vec3 e = texture2D(u_tex, uv + vec2( texel.x, 0.0)).rgb;
+          vec3 w = texture2D(u_tex, uv + vec2(-texel.x, 0.0)).rgb;
+
+          vec3 minRGB = min(c, min(min(n, s), min(e, w)));
+          vec3 maxRGB = max(c, max(max(n, s), max(e, w)));
+
+          vec3 amp = clamp(min(minRGB, 1.0 - maxRGB) / max(maxRGB, vec3(0.0001)), 0.0, 1.0);
+          amp = sqrt(amp);
+
+          vec3 peakWeight = -1.0 / mix(8.0, 5.0, clamp(amount, 0.0, 1.0));
+          vec3 weight = amp * peakWeight;
+          vec3 sharpened = (c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
+          return clamp(mix(c, sharpened, clamp(amount * 1.45, 0.0, 1.0)), 0.0, 1.0);
+        }
+
+        void main() {
+          vec2 baseUv = toCoverUv(v_uv);
+          float canopyY = getCanopyY(baseUv.x);
+
+          // Character protection masks (Big Totoro + umbrella + White & Blue Totoros)
+          float totoroBody = ellipseMask(baseUv, vec2(0.495, 0.435), vec2(0.072, 0.115), 0.55, 1.08);
+          float umbrellaMask = ellipseMask(baseUv, vec2(0.460, 0.315), vec2(0.056, 0.068), 0.52, 1.08);
+          float blueTotoro = ellipseMask(baseUv, vec2(0.595, 0.515), vec2(0.024, 0.032), 0.45, 1.05);
+          float charMask = clamp(max(totoroBody, max(umbrellaMask, blueTotoro)), 0.0, 1.0);
+
+          // Strict face/head protection so eyes and ocarina remain crystal crisp
+          float faceProtect = ellipseMask(baseUv, vec2(0.500, 0.388), vec2(0.052, 0.055), 0.60, 1.15);
+
+          // Lush treetop canopy mask + gnarled right branch
+          float canopyMask = smoothstep(canopyY - 0.025, canopyY + 0.030, baseUv.y);
+          float branchMask = ellipseMask(baseUv, vec2(0.735, 0.530), vec2(0.075, 0.052), 0.35, 1.05);
+          float foliageMask = clamp(max(canopyMask, branchMask), 0.0, 1.0) * (1.0 - charMask * 0.92);
+
+          // 2.5D layered depth map for smooth mouse parallax
+          float depth = 0.12;
+          depth = mix(depth, 0.54, charMask);
+          float fgCanopy = smoothstep(canopyY + 0.02, 0.96, baseUv.y);
+          depth = mix(depth, mix(0.64, 0.96, fgCanopy), canopyMask * (1.0 - charMask * 0.6));
+
+          vec2 parallaxShift = u_mouse * vec2(0.0095, 0.0055) * (depth - 0.36);
+
+          // Organic Ghibli night breeze rippling gently across treetop leaves & gnarled twig
+          float t = u_time;
+          float crownBand = smoothstep(canopyY - 0.03, canopyY + 0.04, baseUv.y)
+            * (1.0 - smoothstep(0.84, 1.02, baseUv.y) * 0.55);
+          float w1 = sin(t * 1.18 + baseUv.x * 7.8 + baseUv.y * 4.2);
+          float w2 = sin(t * 2.05 - baseUv.x * 13.5 + 1.4);
+          vec2 canopySway = vec2(
+            w1 * 0.0021 + w2 * 0.00075,
+            cos(t * 1.32 + baseUv.x * 6.4) * 0.0011
+          ) * foliageMask * (0.45 + 0.55 * crownBand) * u_breeze;
+
+          // Subtle calm belly breathing on Big Totoro (zero on face/eyes)
+          float bellyMask = ellipseMask(baseUv, vec2(0.505, 0.468), vec2(0.052, 0.055), 0.35, 1.05) * (1.0 - faceProtect);
+          float breath = sin(t * 1.15) * 0.5 + 0.5;
+          vec2 bellyBreath = (baseUv - vec2(0.505, 0.475)) * -0.0042 * (breath - 0.5) * bellyMask;
+
+          vec2 sampleUv = clamp(baseUv + parallaxShift - canopySway - bellyBreath, vec2(0.001), vec2(0.999));
+
+          vec3 col = sampleCrisp(sampleUv, u_sharpness);
+
+          // Twinkling boost on existing artwork stars in the deep indigo night sky
+          float skyMask = 1.0 - smoothstep(canopyY - 0.06, canopyY + 0.01, sampleUv.y);
+          skyMask *= (1.0 - charMask);
+          float luma = dot(col, vec3(0.299, 0.587, 0.114));
+          if (skyMask > 0.01 && luma > 0.32) {
+            vec2 starCell = floor(sampleUv * vec2(120.0, 68.0));
+            float phase = hash12(starCell) * 6.28318;
+            float speed = 1.8 + hash12(starCell + 19.3) * 2.8;
+            float twinkle = 0.65 + 0.55 * sin(t * speed + phase);
+            float starGlow = smoothstep(0.32, 0.78, luma) * skyMask;
+            col += vec3(0.84, 0.92, 1.0) * starGlow * (twinkle - 0.65) * 0.28;
+          }
+
+          // Soft silver-blue moonlight breathing over the upper camphor canopy crown
+          float crownRim = exp(-pow((sampleUv.y - canopyY - 0.04) / 0.11, 2.0)) * canopyMask;
+          float moonBreath = 0.5 + 0.5 * sin(t * 0.45 + sampleUv.x * 2.2);
+          col += vec3(0.18, 0.36, 0.62) * crownRim * (0.024 + 0.020 * moonBreath);
+
+          // Gentle cinematic edge framing
+          vec2 vig = (v_uv - 0.5) * vec2(1.06, 1.02);
+          float vigMask = 1.0 - smoothstep(0.48, 1.02, dot(vig, vig)) * 0.14;
+          col *= vigMask;
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `;
+
+      function compileShader(type, source) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, source);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          console.error('Shader compile error:', gl.getShaderInfoLog(sh));
+          gl.deleteShader(sh);
+          return null;
+        }
+        return sh;
+      }
+
+      function initWebGL() {
+        if (!gl) return;
+        const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+        const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+        if (!vs || !fs) return;
+
+        program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          console.error('Program link error:', gl.getProgramInfoLog(program));
+          return;
+        }
+        gl.useProgram(program);
+
+        const posBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+          gl.STATIC_DRAW
+        );
+        const posLoc = gl.getAttribLocation(program, 'a_pos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        uniforms = {
+          u_tex: gl.getUniformLocation(program, 'u_tex'),
+          u_resolution: gl.getUniformLocation(program, 'u_resolution'),
+          u_imgSize: gl.getUniformLocation(program, 'u_imgSize'),
+          u_time: gl.getUniformLocation(program, 'u_time'),
+          u_mouse: gl.getUniformLocation(program, 'u_mouse'),
+          u_breeze: gl.getUniformLocation(program, 'u_breeze'),
+          u_zoomSafety: gl.getUniformLocation(program, 'u_zoomSafety'),
+          u_sharpness: gl.getUniformLocation(program, 'u_sharpness'),
+        };
+
+        texture = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+        gl.texImage2D(
+          gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+          new Uint8Array([12, 28, 56, 255])
+        );
+
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          if (contextLost) return;
+          CONFIG.imgWidth = img.naturalWidth || 3840;
+          CONFIG.imgHeight = img.naturalHeight || 2160;
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          glReady = true;
+        };
+        img.onerror = () => {
+          if (img.src !== './assets/artwork.jpg') img.src = './assets/artwork.jpg';
+        };
+        img.src = window.WALLPAPER_ARTWORK_DATA_URL || './assets/artwork.jpg';
+      }
+
+      // -----------------------------------------------------------------------
+      // Interactive Mouse Tracking & Breeze Physics
+      // -----------------------------------------------------------------------
+      const mouse = { tx: 0, ty: 0, x: 0, y: 0, nx: 0.5, ny: 0.5, prevNx: 0.5, prevNy: 0.5, vx: 0, vy: 0 };
+      let breezeBoost = 0;
+
+      function handleNormalizedPointer(nx, ny) {
+        const cx = clamp01(Number(nx));
+        const cy = clamp01(Number(ny));
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+        mouse.nx = cx;
+        mouse.ny = cy;
+        mouse.tx = (cx - 0.5) * 2.0;
+        mouse.ty = (cy - 0.5) * 2.0;
+      }
+
+      window.__wallpaperMouseMove = handleNormalizedPointer;
+
+      window.addEventListener('mousemove', (e) => {
+        handleNormalizedPointer(
+          e.clientX / Math.max(viewW, 1),
+          e.clientY / Math.max(viewH, 1)
+        );
+      }, { passive: true });
+
+      // -----------------------------------------------------------------------
+      // 2D Atmospheric FX: Twinkling Starfield + Ghibli Fireflies + Shooting Stars
+      // -----------------------------------------------------------------------
+      const stars = [];
+      const fireflies = [];
+      const shootingStars = [];
+      let nextShootTime = 3.8;
+
+      function isInsideTotoroSilhouette(ix, iy) {
+        const dBody = Math.hypot((ix - 0.495) / 0.085, (iy - 0.43) / 0.135);
+        const dUmb = Math.hypot((ix - 0.46) / 0.070, (iy - 0.31) / 0.085);
+        return dBody < 1.0 || dUmb < 1.0;
+      }
+
+      function initAtmosphere() {
+        stars.length = 0;
+        for (let i = 0; i < CONFIG.starCount; i++) {
+          let ix = Math.random();
+          let iy = 0.02 + Math.random() * 0.56;
+          const cap = getCanopyY(ix) - 0.045;
+          if (iy > cap) iy = 0.02 + Math.random() * Math.max(0.12, cap - 0.03);
+          if (isInsideTotoroSilhouette(ix, iy)) {
+            ix = ix < 0.5 ? ix * 0.72 : 0.62 + (ix - 0.5) * 0.72;
+          }
+          const bright = Math.random() < 0.18;
+          stars.push({
+            ix,
+            iy,
+            r: bright ? 1.15 + Math.random() * 0.95 : 0.55 + Math.random() * 0.85,
+            phase: Math.random() * Math.PI * 2,
+            speed: 1.1 + Math.random() * 2.4,
+            baseAlpha: bright ? 0.55 + Math.random() * 0.35 : 0.25 + Math.random() * 0.45,
+            hueShift: Math.random(),
+            cross: bright && Math.random() < 0.55,
+          });
+        }
+
+        fireflies.length = 0;
+        for (let i = 0; i < CONFIG.fireflyCount; i++) {
+          const ix = 0.04 + Math.random() * 0.92;
+          const cap = getCanopyY(ix);
+          const iy = Math.max(0.24, Math.min(0.95, cap - 0.16 + Math.random() * 0.44));
+          const depth = 0.30 + Math.random() * 0.70;
+          fireflies.push({
+            ix,
+            iy,
+            vx: (Math.random() - 0.5) * 0.012,
+            vy: -0.002 + (Math.random() - 0.5) * 0.009,
+            swirlVx: 0,
+            swirlVy: 0,
+            depth,
+            size: 1.6 + depth * 2.4,
+            pulsePhase: Math.random() * Math.PI * 2,
+            pulseSpeed: 1.0 + Math.random() * 1.9,
+            driftPhase: Math.random() * Math.PI * 2,
+            driftSpeed: 0.45 + Math.random() * 0.75,
+            warmth: Math.random(),
+          });
+        }
+      }
+
+      function spawnShootingStar() {
+        const fromLeft = Math.random() < 0.55;
+        const startX = fromLeft ? (0.06 + Math.random() * 0.45) : (0.50 + Math.random() * 0.44);
+        const startY = 0.04 + Math.random() * 0.22;
+        const angle = fromLeft
+          ? (0.28 + Math.random() * 0.26)
+          : (Math.PI - 0.28 - Math.random() * 0.26);
+        const speed = 0.42 + Math.random() * 0.26;
+        shootingStars.push({
+          ix: startX,
+          iy: startY,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed * 0.78,
+          age: 0,
+          life: 0.75 + Math.random() * 0.55,
+          tailLen: 0.065 + Math.random() * 0.055,
+          brightness: 0.72 + Math.random() * 0.28,
+        });
+      }
+
+      function renderAtmosphere(dt, elapsed) {
+        if (!fxCtx) return;
+        fxCtx.clearRect(0, 0, viewW, viewH);
+        const scaleRef = Math.min(viewW, viewH) / 1080;
+
+        // 1. Twinkling Starfield
+        fxCtx.save();
+        for (let i = 0; i < stars.length; i++) {
+          const s = stars[i];
+          const tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(elapsed * s.speed + s.phase));
+          const alpha = s.baseAlpha * tw;
+          const p = imageToScreenPx(
+            s.ix - mouse.x * 0.0022,
+            s.iy - mouse.y * 0.0014
+          );
+          const r = s.r * scaleRef;
+
+          const cr = s.hueShift > 0.72 ? 255 : 216;
+          const cg = s.hueShift > 0.72 ? 242 : 232;
+          const cb = 255;
+
+          const halo = fxCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 3.8);
+          halo.addColorStop(0, `rgba(${cr},${cg},${cb},${(alpha * 0.68).toFixed(3)})`);
+          halo.addColorStop(0.45, `rgba(${cr},${cg},${cb},${(alpha * 0.20).toFixed(3)})`);
+          halo.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+          fxCtx.fillStyle = halo;
+          fxCtx.beginPath();
+          fxCtx.arc(p.x, p.y, r * 3.8, 0, Math.PI * 2);
+          fxCtx.fill();
+
+          if (s.cross && tw > 0.62) {
+            const len = r * (3.5 + tw * 2.4);
+            fxCtx.strokeStyle = `rgba(235,244,255,${(alpha * 0.52).toFixed(3)})`;
+            fxCtx.lineWidth = Math.max(0.65, 0.75 * scaleRef);
+            fxCtx.beginPath();
+            fxCtx.moveTo(p.x - len, p.y);
+            fxCtx.lineTo(p.x + len, p.y);
+            fxCtx.moveTo(p.x, p.y - len);
+            fxCtx.lineTo(p.x, p.y + len);
+            fxCtx.stroke();
+          }
+
+          fxCtx.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
+          fxCtx.beginPath();
+          fxCtx.arc(p.x, p.y, Math.max(0.55, r * 0.72), 0, Math.PI * 2);
+          fxCtx.fill();
+        }
+        fxCtx.restore();
+
+        // 2. Occasional Shooting Stars
+        if (elapsed >= nextShootTime && shootingStars.length < 2) {
+          spawnShootingStar();
+          nextShootTime = elapsed + 6.5 + Math.random() * 8.5;
+        }
+
+        if (shootingStars.length > 0) {
+          fxCtx.save();
+          fxCtx.globalCompositeOperation = 'lighter';
+          for (let i = shootingStars.length - 1; i >= 0; i--) {
+            const st = shootingStars[i];
+            st.age += dt;
+            st.ix += st.vx * dt;
+            st.iy += st.vy * dt;
+
+            if (st.age >= st.life || st.iy > getCanopyY(st.ix) - 0.02) {
+              shootingStars.splice(i, 1);
+              continue;
+            }
+
+            const progress = st.age / st.life;
+            const env = Math.sin(progress * Math.PI);
+            const alpha = env * st.brightness;
+
+            const speedNorm = Math.hypot(st.vx, st.vy) || 1;
+            const dirX = st.vx / speedNorm;
+            const dirY = st.vy / speedNorm;
+            const tail = st.tailLen * (0.45 + 0.55 * env);
+
+            const head = imageToScreenPx(st.ix, st.iy);
+            const tailPt = imageToScreenPx(st.ix - dirX * tail, st.iy - dirY * tail);
+
+            const grad = fxCtx.createLinearGradient(head.x, head.y, tailPt.x, tailPt.y);
+            grad.addColorStop(0, `rgba(255,254,245,${alpha.toFixed(3)})`);
+            grad.addColorStop(0.28, `rgba(195,228,255,${(alpha * 0.62).toFixed(3)})`);
+            grad.addColorStop(1, 'rgba(140,190,255,0)');
+
+            fxCtx.strokeStyle = grad;
+            fxCtx.lineWidth = Math.max(1.2, 1.8 * scaleRef);
+            fxCtx.lineCap = 'round';
+            fxCtx.beginPath();
+            fxCtx.moveTo(head.x, head.y);
+            fxCtx.lineTo(tailPt.x, tailPt.y);
+            fxCtx.stroke();
+
+            const headGlow = fxCtx.createRadialGradient(head.x, head.y, 0, head.x, head.y, 6.5 * scaleRef);
+            headGlow.addColorStop(0, `rgba(255,255,255,${alpha.toFixed(3)})`);
+            headGlow.addColorStop(0.4, `rgba(210,234,255,${(alpha * 0.45).toFixed(3)})`);
+            headGlow.addColorStop(1, 'rgba(210,234,255,0)');
+            fxCtx.fillStyle = headGlow;
+            fxCtx.beginPath();
+            fxCtx.arc(head.x, head.y, 6.5 * scaleRef, 0, Math.PI * 2);
+            fxCtx.fill();
+          }
+          fxCtx.restore();
+        }
+
+        // 3. Warm Drifting Ghibli Fireflies Reacting to Mouse Breeze
+        const mxPx = mouse.nx * viewW;
+        const myPx = mouse.ny * viewH;
+        const interactR = Math.min(viewW, viewH) * 0.22;
+        const cursorSpeed = Math.min(Math.hypot(mouse.vx, mouse.vy), 2.5);
+
+        fxCtx.save();
+        fxCtx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < fireflies.length; i++) {
+          const f = fireflies[i];
+          const pxShift = (0.45 + f.depth * 0.55) - 0.36;
+          const screenPt = imageToScreenPx(
+            f.ix - mouse.x * 0.0095 * pxShift,
+            f.iy - mouse.y * 0.0055 * pxShift
+          );
+
+          const dx = screenPt.x - mxPx;
+          const dy = screenPt.y - myPx;
+          const dist = Math.hypot(dx, dy);
+          if (dist < interactR && dist > 1) {
+            const influence = Math.pow(1 - dist / interactR, 1.55) * (0.45 + f.depth * 0.75);
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const swirl = (0.025 + cursorSpeed * 0.16) * influence;
+            const pushX = mouse.vx * 0.28 * influence;
+            const pushY = mouse.vy * 0.28 * influence;
+            f.swirlVx += (pushX + (-ny * swirl + nx * 0.022 * influence)) * dt * 2.2;
+            f.swirlVy += (pushY + ( nx * swirl + ny * 0.022 * influence)) * dt * 2.2;
+          }
+
+          const damp = Math.exp(-2.2 * dt);
+          f.swirlVx *= damp;
+          f.swirlVy *= damp;
+
+          const wanderX = Math.sin(elapsed * f.driftSpeed + f.driftPhase) * 0.009;
+          const wanderY = Math.cos(elapsed * f.driftSpeed * 0.82 + f.driftPhase * 1.3) * 0.0065;
+          f.ix += (f.vx + wanderX + f.swirlVx) * dt;
+          f.iy += (f.vy + wanderY + f.swirlVy) * dt;
+
+          // Keep fireflies softly floating in the treetop/mid-night-air zone
+          if (f.ix < -0.04) f.ix = 1.04;
+          if (f.ix > 1.04) f.ix = -0.04;
+          if (f.iy < 0.22) { f.iy = 0.22; f.vy = Math.abs(f.vy); }
+          if (f.iy > 0.96) { f.iy = 0.96; f.vy = -Math.abs(f.vy); }
+
+          const glowWave = 0.5 + 0.5 * Math.sin(elapsed * f.pulseSpeed + f.pulsePhase);
+          const pulse = 0.18 + 0.82 * Math.pow(glowWave, 1.8);
+          const drawPt = imageToScreenPx(
+            f.ix - mouse.x * 0.0095 * pxShift,
+            f.iy - mouse.y * 0.0055 * pxShift
+          );
+
+          const rad = f.size * (2.8 + pulse * 2.4) * scaleRef;
+          const alpha = (0.34 + f.depth * 0.42) * pulse;
+          const r = 255;
+          const g = Math.round(224 + 26 * f.warmth);
+          const b = Math.round(118 + 42 * f.warmth);
+
+          const grad = fxCtx.createRadialGradient(drawPt.x, drawPt.y, 0, drawPt.x, drawPt.y, rad);
+          grad.addColorStop(0.0, `rgba(255,254,230,${Math.min(1, alpha * 1.15).toFixed(3)})`);
+          grad.addColorStop(0.32, `rgba(${r},${g},${b},${(alpha * 0.65).toFixed(3)})`);
+          grad.addColorStop(0.70, `rgba(${r},${Math.max(180, g - 30)},90,${(alpha * 0.18).toFixed(3)})`);
+          grad.addColorStop(1.0, `rgba(${r},${g},80,0)`);
+
+          fxCtx.fillStyle = grad;
+          fxCtx.beginPath();
+          fxCtx.arc(drawPt.x, drawPt.y, rad, 0, Math.PI * 2);
+          fxCtx.fill();
+        }
+        fxCtx.restore();
+      }
+
+      // -----------------------------------------------------------------------
+      // Resize & Main 60fps Loop + Pause Hooks
+      // -----------------------------------------------------------------------
+      function resize() {
+        viewW = window.innerWidth || 1920;
+        viewH = window.innerHeight || 1080;
+        dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+
+        const cw = Math.max(1, Math.round(viewW * dpr));
+        const ch = Math.max(1, Math.round(viewH * dpr));
+        glCanvas.width = cw;
+        glCanvas.height = ch;
+        fxCanvas.width = cw;
+        fxCanvas.height = ch;
+        if (fxCtx) fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (gl && !contextLost) gl.viewport(0, 0, cw, ch);
+      }
+      window.addEventListener('resize', resize, { passive: true });
+
+      let pausedByHost = false;
+      let rafId = null;
+      let elapsed = 0;
+      let lastFrameTime = performance.now();
+      const frameMinMs = 1000 / CONFIG.targetFPS;
+
+      function resumeLoopIfActive() {
+        if (!pausedByHost && !document.hidden && rafId === null) {
+          lastFrameTime = performance.now();
+          rafId = requestAnimationFrame(tick);
+        }
+      }
+
+      window.__wallpaperSetPaused = (paused) => {
+        pausedByHost = Boolean(paused);
+        if (pausedByHost && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        } else {
+          resumeLoopIfActive();
+        }
+      };
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        } else {
+          resumeLoopIfActive();
+        }
+      });
+
+      function tick(now) {
+        if (pausedByHost || document.hidden) {
+          rafId = null;
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+
+        const rawMs = now - lastFrameTime;
+        if (rawMs < frameMinMs * 0.85) return;
+        lastFrameTime = now;
+
+        const dt = Math.min(rawMs / 1000, 0.04);
+        elapsed += dt;
+
+        const lerpAlpha = 1.0 - Math.exp(-CONFIG.parallaxDamping * dt);
+        mouse.x += (mouse.tx - mouse.x) * lerpAlpha;
+        mouse.y += (mouse.ty - mouse.y) * lerpAlpha;
+
+        const rawVx = (mouse.nx - mouse.prevNx) / Math.max(dt, 0.004);
+        const rawVy = (mouse.ny - mouse.prevNy) / Math.max(dt, 0.004);
+        mouse.prevNx = mouse.nx;
+        mouse.prevNy = mouse.ny;
+
+        const velDecay = 1.0 - Math.exp(-7.5 * dt);
+        mouse.vx += (rawVx - mouse.vx) * velDecay;
+        mouse.vy += (rawVy - mouse.vy) * velDecay;
+
+        const speed = Math.min(Math.hypot(mouse.vx, mouse.vy), 2.5);
+        breezeBoost += (speed * 0.32 - breezeBoost) * (1.0 - Math.exp(-4.0 * dt));
+        const activeBreeze = 1.0 + breezeBoost;
+
+        if (gl && glReady && !contextLost && program && uniforms) {
+          gl.useProgram(program);
+          gl.uniform1i(uniforms.u_tex, 0);
+          gl.uniform2f(uniforms.u_resolution, glCanvas.width, glCanvas.height);
+          gl.uniform2f(uniforms.u_imgSize, CONFIG.imgWidth, CONFIG.imgHeight);
+          gl.uniform1f(uniforms.u_time, elapsed);
+          gl.uniform2f(uniforms.u_mouse, mouse.x, mouse.y);
+          gl.uniform1f(uniforms.u_breeze, activeBreeze);
+          gl.uniform1f(uniforms.u_zoomSafety, CONFIG.zoomSafety);
+          gl.uniform1f(uniforms.u_sharpness, CONFIG.casSharpness);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+
+        renderAtmosphere(dt, elapsed);
+      }
+
+      initAtmosphere();
+      initWebGL();
+      resize();
+      rafId = requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

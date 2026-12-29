@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>暴雪木屋 · 暖灯冬夜</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #080b12;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", sans-serif;
+    }
+
+    #gl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      background: #080b12 url('./assets/artwork.jpg') center / cover no-repeat;
+    }
+
+    #fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      pointer-events: none;
+    }
+
+    #clock-hud {
+      position: fixed;
+      left: 44px;
+      bottom: 38px;
+      pointer-events: none;
+      color: rgba(244, 249, 255, 0.94);
+      text-shadow:
+        0 2px 22px rgba(8, 18, 32, 0.56),
+        0 1px 4px rgba(8, 18, 32, 0.36);
+      transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    #clock-hud.hidden {
+      display: none;
+      opacity: 0;
+      transform: translateY(6px);
+    }
+
+    #clock-time {
+      font-size: clamp(44px, 4.4vw, 68px);
+      font-weight: 200;
+      letter-spacing: -0.025em;
+      line-height: 1.02;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #clock-date {
+      margin-top: 6px;
+      padding-left: 3px;
+      font-size: clamp(12px, 1.0vw, 14px);
+      font-weight: 400;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(214, 232, 248, 0.86);
+      -webkit-font-smoothing: antialiased;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <canvas id="fx-canvas"></canvas>
+
+  <div id="clock-hud" class="hidden" aria-hidden="true">
+    <div id="clock-time">--:--</div>
+    <div id="clock-date">---</div>
+  </div>
+
+  <script src="./assets/artwork-data.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const CONFIG = {
+        showHUD: false,
+        targetFPS: 60,
+        maxDPR: 2.0,
+        zoomSafety: 1.028,
+        casSharpness: 0.34,
+        imgWidth: 3840,
+        imgHeight: 2160,
+        parallaxDamping: 5.0,
+        snowCount: 185,
+        smokeCount: 16,
+      };
+
+      const glCanvas = document.getElementById('gl-canvas');
+      const fxCanvas = document.getElementById('fx-canvas');
+      const fxCtx = fxCanvas.getContext('2d', { alpha: true });
+      const hudEl = document.getElementById('clock-hud');
+      const timeEl = document.getElementById('clock-time');
+      const dateEl = document.getElementById('clock-date');
+
+      // -----------------------------------------------------------------------
+      // Minimalist Corner Clock HUD
+      // -----------------------------------------------------------------------
+      const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      let lastMinuteKey = '';
+
+      function syncHudVisibility() {
+        hudEl.classList.toggle('hidden', !CONFIG.showHUD);
+      }
+      syncHudVisibility();
+
+      function updateClock(force) {
+        if (!CONFIG.showHUD && !force) return;
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const key = hh + ':' + mm + ':' + now.getDate();
+        if (!force && key === lastMinuteKey) return;
+        lastMinuteKey = key;
+        timeEl.textContent = hh + ':' + mm;
+        dateEl.textContent = WEEKDAYS[now.getDay()] + ' \u00b7 ' + MONTHS[now.getMonth()] + ' ' + now.getDate();
+      }
+      updateClock();
+      setInterval(updateClock, 1000);
+
+      window.__wallpaperSetShowClock = (show) => {
+        CONFIG.showHUD = Boolean(show);
+        syncHudVisibility();
+        if (CONFIG.showHUD) updateClock(true);
+      };
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'h' || e.key === 'H') {
+          window.__wallpaperSetShowClock(!CONFIG.showHUD);
+        }
+      });
+
+      // -----------------------------------------------------------------------
+      // Calibrated Winter Cabin Geometry
+      // -----------------------------------------------------------------------
+      let viewW = window.innerWidth || 1920;
+      let viewH = window.innerHeight || 1080;
+      let dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+
+      const WINDOW_POS = { x: 0.573, y: 0.588 };
+      const CHIMNEY_POS = { x: 0.758, y: 0.242 };
+
+      function imageToScreenPx(ix, iy) {
+        const screenAspect = viewW / Math.max(viewH, 1);
+        const imgAspect = CONFIG.imgWidth / CONFIG.imgHeight;
+        let cx = (ix - 0.5) * CONFIG.zoomSafety;
+        let cy = (iy - 0.5) * CONFIG.zoomSafety;
+        if (screenAspect > imgAspect) {
+          cy *= screenAspect / imgAspect;
+        } else {
+          cx *= imgAspect / screenAspect;
+        }
+        return { x: (cx + 0.5) * viewW, y: (cy + 0.5) * viewH };
+      }
+
+      // -----------------------------------------------------------------------
+      // WebGL Setup: Winter Parallax + Warm Flickering Amber Cabin Hearth Glow
+      // -----------------------------------------------------------------------
+      const gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        preserveDrawingBuffer: true,
+        powerPreference: 'default',
+      });
+
+      let glReady = false;
+      let contextLost = false;
+      let program = null;
+      let texture = null;
+      let uniforms = null;
+
+      glCanvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        contextLost = true;
+      }, false);
+
+      glCanvas.addEventListener('webglcontextrestored', () => {
+        contextLost = false;
+        initWebGL();
+      }, false);
+
+      const VERT_SRC = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      const FRAG_SRC = `
+        precision highp float;
+
+        uniform sampler2D u_tex;
+        uniform vec2 u_resolution;
+        uniform vec2 u_imgSize;
+        uniform float u_time;
+        uniform vec2 u_mouse;
+        uniform float u_hearth;
+        uniform float u_zoomSafety;
+        uniform float u_sharpness;
+
+        varying vec2 v_uv;
+
+        float ellipseMask(vec2 p, vec2 c, vec2 r, float inner, float outer) {
+          float d = length((p - c) / r);
+          return 1.0 - smoothstep(inner, outer, d);
+        }
+
+        vec2 toCoverUv(vec2 screenUv) {
+          float screenAspect = u_resolution.x / max(u_resolution.y, 1.0);
+          float imgAspect = u_imgSize.x / max(u_imgSize.y, 1.0);
+          vec2 centered = screenUv - 0.5;
+          if (screenAspect > imgAspect) {
+            centered.y *= imgAspect / screenAspect;
+          } else {
+            centered.x *= screenAspect / imgAspect;
+          }
+          centered /= u_zoomSafety;
+          return centered + 0.5;
+        }
+
+        vec3 sampleCrisp(vec2 uv, float amount) {
+          vec2 texel = 1.0 / u_imgSize;
+          vec3 c = texture2D(u_tex, uv).rgb;
+          if (amount <= 0.001) return c;
+
+          vec3 n = texture2D(u_tex, uv + vec2(0.0, -texel.y)).rgb;
+          vec3 s = texture2D(u_tex, uv + vec2(0.0,  texel.y)).rgb;
+          vec3 e = texture2D(u_tex, uv + vec2( texel.x, 0.0)).rgb;
+          vec3 w = texture2D(u_tex, uv + vec2(-texel.x, 0.0)).rgb;
+
+          vec3 minRGB = min(c, min(min(n, s), min(e, w)));
+          vec3 maxRGB = max(c, max(max(n, s), max(e, w)));
+
+          vec3 amp = clamp(min(minRGB, 1.0 - maxRGB) / max(maxRGB, vec3(0.0001)), 0.0, 1.0);
+          amp = sqrt(amp);
+
+          vec3 peakWeight = -1.0 / mix(8.0, 5.0, clamp(amount, 0.0, 1.0));
+          vec3 weight = amp * peakWeight;
+          vec3 sharpened = (c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
+          return clamp(mix(c, sharpened, clamp(amount * 1.45, 0.0, 1.0)), 0.0, 1.0);
+        }
+
+        void main() {
+          vec2 baseUv = toCoverUv(v_uv);
+
+          // 2.5D Winter Depth Map (blizzard horizon -> mid snowfield -> cabin -> foreground snowbank)
+          float horizonGround = smoothstep(0.42, 0.58, baseUv.y);
+          float depth = mix(0.14, 0.44, horizonGround);
+
+          float cabinMain = ellipseMask(baseUv, vec2(0.645, 0.475), vec2(0.245, 0.305), 0.55, 1.08);
+          float cabinShed = ellipseMask(baseUv, vec2(0.350, 0.610), vec2(0.145, 0.125), 0.48, 1.06);
+          float cabinMask = clamp(max(cabinMain, cabinShed), 0.0, 1.0);
+          depth = mix(depth, 0.68, cabinMask);
+
+          float fgSnow = smoothstep(0.68, 0.96, baseUv.y);
+          depth = mix(depth, 0.94, fgSnow * (1.0 - cabinMain * 0.45));
+
+          vec2 parallaxShift = u_mouse * vec2(0.0110, 0.0062) * (depth - 0.42);
+          vec2 sampleUv = clamp(baseUv + parallaxShift, vec2(0.001), vec2(0.999));
+
+          vec3 col = sampleCrisp(sampleUv, u_sharpness);
+
+          // Calibrated Warm Amber Hearth Glow at Cabin Window (0.573, 0.588)
+          vec2 winCenter = vec2(0.573, 0.588);
+          vec2 dWin = (sampleUv - winCenter) / vec2(0.036, 0.058);
+          float winCore = exp(-dot(dWin, dWin) * 1.15);
+
+          vec2 dHalo = (sampleUv - winCenter) / vec2(0.125, 0.145);
+          float winHalo = exp(-dot(dHalo, dHalo));
+
+          // Warm spill onto the snowdrift just below and left of the window
+          vec2 dSnowSpill = (sampleUv - vec2(0.515, 0.675)) / vec2(0.115, 0.075);
+          float snowSpill = exp(-dot(dSnowSpill, dSnowSpill));
+
+          float warmPixel = smoothstep(0.12, 0.48, col.r - col.b * 0.72);
+          float flicker = u_hearth;
+
+          // Lively fireplace amber flicker inside panes + soft surrounding log/snow warmth
+          col += vec3(1.00, 0.58, 0.14) * winCore * (0.14 + 0.18 * warmPixel) * flicker;
+          col += vec3(1.00, 0.50, 0.12) * winHalo * 0.068 * flicker;
+          col += vec3(1.00, 0.64, 0.24) * snowSpill * 0.042 * flicker;
+
+          // Subtle cold blizzard air breathing in upper sky
+          float stormBreath = 0.5 + 0.5 * sin(u_time * 0.55 + sampleUv.x * 2.4);
+          float skyMask = 1.0 - smoothstep(0.32, 0.56, sampleUv.y);
+          col += vec3(0.16, 0.24, 0.32) * skyMask * (1.0 - cabinMask * 0.8) * (0.018 * stormBreath);
+
+          // Grounded winter vignette
+          vec2 vig = (v_uv - 0.5) * vec2(1.08, 1.04);
+          float vigMask = 1.0 - smoothstep(0.46, 1.00, dot(vig, vig)) * 0.16;
+          col *= vigMask;
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `;
+
+      function compileShader(type, source) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, source);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          console.error('Shader compile error:', gl.getShaderInfoLog(sh));
+          gl.deleteShader(sh);
+          return null;
+        }
+        return sh;
+      }
+
+      function initWebGL() {
+        if (!gl) return;
+        const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+        const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+        if (!vs || !fs) return;
+
+        program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          console.error('Program link error:', gl.getProgramInfoLog(program));
+          return;
+        }
+        gl.useProgram(program);
+
+        const posBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+          gl.STATIC_DRAW
+        );
+        const posLoc = gl.getAttribLocation(program, 'a_pos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        uniforms = {
+          u_tex: gl.getUniformLocation(program, 'u_tex'),
+          u_resolution: gl.getUniformLocation(program, 'u_resolution'),
+          u_imgSize: gl.getUniformLocation(program, 'u_imgSize'),
+          u_time: gl.getUniformLocation(program, 'u_time'),
+          u_mouse: gl.getUniformLocation(program, 'u_mouse'),
+          u_hearth: gl.getUniformLocation(program, 'u_hearth'),
+          u_zoomSafety: gl.getUniformLocation(program, 'u_zoomSafety'),
+          u_sharpness: gl.getUniformLocation(program, 'u_sharpness'),
+        };
+
+        texture = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+        gl.texImage2D(
+          gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+          new Uint8Array([18, 30, 44, 255])
+        );
+
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          if (contextLost) return;
+          CONFIG.imgWidth = img.naturalWidth || 3840;
+          CONFIG.imgHeight = img.naturalHeight || 2160;
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          glReady = true;
+        };
+        img.onerror = () => {
+          if (img.src !== './assets/artwork.jpg') img.src = './assets/artwork.jpg';
+        };
+        img.src = window.WALLPAPER_ARTWORK_DATA_URL || './assets/artwork.jpg';
+      }
+
+      // -----------------------------------------------------------------------
+      // Interactive Mouse Tracking & Blizzard Wind Physics
+      // -----------------------------------------------------------------------
+      const mouse = { tx: 0, ty: 0, x: 0, y: 0, nx: 0.5, ny: 0.5, prevNx: 0.5, prevNy: 0.5, vx: 0, vy: 0 };
+
+      function handleNormalizedPointer(nx, ny) {
+        const cx = Math.max(0, Math.min(1, Number(nx)));
+        const cy = Math.max(0, Math.min(1, Number(ny)));
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+        mouse.nx = cx;
+        mouse.ny = cy;
+        mouse.tx = (cx - 0.5) * 2.0;
+        mouse.ty = (cy - 0.5) * 2.0;
+      }
+
+      window.__wallpaperMouseMove = handleNormalizedPointer;
+
+      window.addEventListener('mousemove', (e) => {
+        handleNormalizedPointer(
+          e.clientX / Math.max(viewW, 1),
+          e.clientY / Math.max(viewH, 1)
+        );
+      }, { passive: true });
+
+      // -----------------------------------------------------------------------
+      // 2D FX: 3D Multi-Depth Blizzard Snowstorm + Chimney Smoke + Warm Window Glow
+      // -----------------------------------------------------------------------
+      const flakes = [];
+      const smokePuffs = [];
+
+      function createFlake(initialSpread) {
+        const depth = Math.pow(Math.random(), 1.15); // 0=far fine, 1=near bokeh
+        const speedScale = 0.42 + depth * 1.15;
+        let x, y;
+        if (initialSpread) {
+          x = Math.random() * 1.24 - 0.12;
+          y = Math.random() * 1.16 - 0.08;
+        } else if (Math.random() < 0.72) {
+          x = -0.15 + Math.random() * 1.25;
+          y = -0.04 - Math.random() * 0.12;
+        } else {
+          x = -0.08 - Math.random() * 0.08;
+          y = Math.random() * 0.82;
+        }
+        return {
+          x,
+          y,
+          vx: (0.042 + Math.random() * 0.055) * speedScale,
+          vy: (0.085 + Math.random() * 0.095) * speedScale,
+          swirlVx: 0,
+          swirlVy: 0,
+          depth,
+          radius: 0.95 + depth * 4.4,
+          phase: Math.random() * Math.PI * 2,
+          freq: 1.4 + Math.random() * 2.2,
+          alpha: 0.30 + depth * 0.56,
+        };
+      }
+
+      function createSmokePuff(initialOffset) {
+        return {
+          age: initialOffset * 5.2,
+          life: 4.4 + Math.random() * 2.0,
+          ix: CHIMNEY_POS.x + (Math.random() - 0.5) * 0.008,
+          iy: CHIMNEY_POS.y,
+          vx: 0.022 + Math.random() * 0.016,
+          vy: -0.028 - Math.random() * 0.014,
+          size: 8 + Math.random() * 10,
+          phase: Math.random() * Math.PI * 2,
+        };
+      }
+
+      function initAtmosphere() {
+        flakes.length = 0;
+        for (let i = 0; i < CONFIG.snowCount; i++) {
+          flakes.push(createFlake(true));
+        }
+        flakes.sort((a, b) => a.depth - b.depth);
+
+        smokePuffs.length = 0;
+        for (let i = 0; i < CONFIG.smokeCount; i++) {
+          smokePuffs.push(createSmokePuff(i / CONFIG.smokeCount));
+        }
+      }
+
+      function renderAtmosphere(dt, elapsed, hearthLevel) {
+        if (!fxCtx) return;
+        fxCtx.clearRect(0, 0, viewW, viewH);
+        const scaleRef = Math.min(viewW, viewH) / 1080;
+
+        // 1. Faint Wind-Swept Woodsmoke Curling from the Stovepipe Chimney
+        fxCtx.save();
+        for (let i = 0; i < smokePuffs.length; i++) {
+          const s = smokePuffs[i];
+          s.age += dt;
+          if (s.age >= s.life) {
+            smokePuffs[i] = createSmokePuff(0);
+            continue;
+          }
+          const tNorm = s.age / s.life;
+          const curX = CHIMNEY_POS.x + s.vx * s.age * (1.0 + 0.45 * tNorm) + Math.sin(elapsed * 1.2 + s.phase) * 0.008 * tNorm;
+          const curY = CHIMNEY_POS.y + s.vy * s.age * (1.0 - 0.28 * tNorm);
+          const p = imageToScreenPx(curX - mouse.x * 0.0028, curY - mouse.y * 0.0016);
+          const rad = (s.size + tNorm * 36) * scaleRef;
+          const alpha = Math.sin(tNorm * Math.PI) * 0.085;
+
+          const grad = fxCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
+          grad.addColorStop(0, `rgba(218, 232, 245, ${alpha.toFixed(4)})`);
+          grad.addColorStop(1, 'rgba(190, 210, 230, 0)');
+          fxCtx.fillStyle = grad;
+          fxCtx.beginPath();
+          fxCtx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+          fxCtx.fill();
+        }
+        fxCtx.restore();
+
+        // 2. Soft Volumetric Amber Glow Radiating from the Cabin Window
+        const winPx = imageToScreenPx(
+          WINDOW_POS.x - mouse.x * 0.0110 * (0.68 - 0.42),
+          WINDOW_POS.y - mouse.y * 0.0062 * (0.68 - 0.42)
+        );
+        const winGlowR = Math.min(viewW, viewH) * (0.145 + 0.016 * hearthLevel);
+        fxCtx.save();
+        fxCtx.globalCompositeOperation = 'screen';
+        const wGrad = fxCtx.createRadialGradient(winPx.x, winPx.y, 0, winPx.x, winPx.y, winGlowR);
+        wGrad.addColorStop(0.0, `rgba(255, 198, 92, ${(0.22 * hearthLevel).toFixed(3)})`);
+        wGrad.addColorStop(0.38, `rgba(255, 128, 34, ${(0.11 * hearthLevel).toFixed(3)})`);
+        wGrad.addColorStop(1.0, 'rgba(255, 100, 20, 0)');
+        fxCtx.fillStyle = wGrad;
+        fxCtx.beginPath();
+        fxCtx.arc(winPx.x, winPx.y, winGlowR, 0, Math.PI * 2);
+        fxCtx.fill();
+        fxCtx.restore();
+
+        // 3. Multi-Depth 3D Drifting Snowstorm Swirling with Mouse Wind
+        const mxPx = mouse.nx * viewW;
+        const myPx = mouse.ny * viewH;
+        const interactR = Math.min(viewW, viewH) * 0.24;
+        const cursorSpeed = Math.min(Math.hypot(mouse.vx, mouse.vy), 3.0);
+        const gustX = 0.045 * Math.sin(elapsed * 0.62) + 0.025 * Math.sin(elapsed * 1.45 + 0.9) + mouse.x * 0.055;
+
+        fxCtx.save();
+        for (let i = 0; i < flakes.length; i++) {
+          const f = flakes[i];
+          const parallaxX = (mouse.x) * 34 * (f.depth - 0.35);
+          const parallaxY = (mouse.y) * 20 * (f.depth - 0.35);
+          const curPx = f.x * viewW - parallaxX;
+          const curPy = f.y * viewH - parallaxY;
+
+          const dx = curPx - mxPx;
+          const dy = curPy - myPx;
+          const dist = Math.hypot(dx, dy);
+          if (dist < interactR && dist > 1) {
+            const influence = Math.pow(1 - dist / interactR, 1.55) * (0.45 + f.depth * 0.85);
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const swirl = (0.04 + cursorSpeed * 0.26) * influence;
+            f.swirlVx += (mouse.vx * 0.45 * influence + (-ny * swirl + nx * 0.03 * influence)) * dt * 2.5;
+            f.swirlVy += (mouse.vy * 0.45 * influence + ( nx * swirl + ny * 0.03 * influence)) * dt * 2.5;
+          }
+
+          const damp = Math.exp(-2.4 * dt);
+          f.swirlVx *= damp;
+          f.swirlVy *= damp;
+
+          const flutterX = Math.sin(elapsed * f.freq + f.phase) * 0.024 * (0.4 + f.depth);
+          const flutterY = Math.cos(elapsed * f.freq * 0.8 + f.phase) * 0.010 * (0.4 + f.depth);
+          f.x += (f.vx + gustX * (0.4 + f.depth * 0.8) + flutterX + f.swirlVx) * dt;
+          f.y += (f.vy + flutterY + f.swirlVy) * dt;
+
+          if (f.y > 1.08 || f.x > 1.18 || f.x < -0.22) {
+            const fresh = createFlake(false);
+            fresh.depth = f.depth;
+            fresh.radius = 0.95 + fresh.depth * 4.4;
+            fresh.alpha = 0.30 + fresh.depth * 0.56;
+            flakes[i] = fresh;
+            continue;
+          }
+
+          const drawX = f.x * viewW - parallaxX;
+          const drawY = f.y * viewH - parallaxY;
+          const rad = f.radius * scaleRef;
+
+          // Warm golden rim tint when snowflakes drift past the glowing cabin window
+          const winDist = Math.hypot(drawX - winPx.x, drawY - winPx.y);
+          const warmFactor = Math.max(0, 1.0 - winDist / (winGlowR * 1.15)) * hearthLevel;
+
+          const r = 255;
+          const g = Math.round(248 - 32 * warmFactor);
+          const b = Math.round(255 - 105 * warmFactor);
+
+          if (f.depth > 0.55) {
+            const grad = fxCtx.createRadialGradient(drawX, drawY, 0, drawX, drawY, rad * 1.45);
+            grad.addColorStop(0.0, `rgba(${r},${g},${b},${f.alpha.toFixed(3)})`);
+            grad.addColorStop(0.55, `rgba(${r},${g},${b},${(f.alpha * 0.45).toFixed(3)})`);
+            grad.addColorStop(1.0, `rgba(${r},${g},${b},0)`);
+            fxCtx.fillStyle = grad;
+            fxCtx.beginPath();
+            fxCtx.arc(drawX, drawY, rad * 1.45, 0, Math.PI * 2);
+            fxCtx.fill();
+          } else {
+            fxCtx.fillStyle = `rgba(${r},${g},${b},${f.alpha.toFixed(3)})`;
+            fxCtx.beginPath();
+            fxCtx.arc(drawX, drawY, Math.max(0.65, rad * 0.8), 0, Math.PI * 2);
+            fxCtx.fill();
+          }
+        }
+        fxCtx.restore();
+      }
+
+      // -----------------------------------------------------------------------
+      // Resize & Main 60fps Loop + Pause Hooks
+      // -----------------------------------------------------------------------
+      function resize() {
+        viewW = window.innerWidth || 1920;
+        viewH = window.innerHeight || 1080;
+        dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+
+        const cw = Math.max(1, Math.round(viewW * dpr));
+        const ch = Math.max(1, Math.round(viewH * dpr));
+        glCanvas.width = cw;
+        glCanvas.height = ch;
+        fxCanvas.width = cw;
+        fxCanvas.height = ch;
+        if (fxCtx) fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (gl && !contextLost) gl.viewport(0, 0, cw, ch);
+      }
+      window.addEventListener('resize', resize, { passive: true });
+
+      let pausedByHost = false;
+      let rafId = null;
+      let elapsed = 0;
+      let lastFrameTime = performance.now();
+      const frameMinMs = 1000 / CONFIG.targetFPS;
+
+      function resumeLoopIfActive() {
+        if (!pausedByHost && !document.hidden && rafId === null) {
+          lastFrameTime = performance.now();
+          rafId = requestAnimationFrame(tick);
+        }
+      }
+
+      window.__wallpaperSetPaused = (paused) => {
+        pausedByHost = Boolean(paused);
+        if (pausedByHost && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        } else {
+          resumeLoopIfActive();
+        }
+      };
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        } else {
+          resumeLoopIfActive();
+        }
+      });
+
+      function tick(now) {
+        if (pausedByHost || document.hidden) {
+          rafId = null;
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+
+        const rawMs = now - lastFrameTime;
+        if (rawMs < frameMinMs * 0.85) return;
+        lastFrameTime = now;
+
+        const dt = Math.min(rawMs / 1000, 0.04);
+        elapsed += dt;
+
+        const lerpAlpha = 1.0 - Math.exp(-CONFIG.parallaxDamping * dt);
+        mouse.x += (mouse.tx - mouse.x) * lerpAlpha;
+        mouse.y += (mouse.ty - mouse.y) * lerpAlpha;
+
+        const rawVx = (mouse.nx - mouse.prevNx) / Math.max(dt, 0.004);
+        const rawVy = (mouse.ny - mouse.prevNy) / Math.max(dt, 0.004);
+        mouse.prevNx = mouse.nx;
+        mouse.prevNy = mouse.ny;
+
+        const velDecay = 1.0 - Math.exp(-7.5 * dt);
+        mouse.vx += (rawVx - mouse.vx) * velDecay;
+        mouse.vy += (rawVy - mouse.vy) * velDecay;
+
+        // Organic multi-frequency hearth fireplace flicker (0.68 .. 1.18)
+        const hearthLevel =
+          0.90 +
+          0.12 * Math.sin(elapsed * 3.1) +
+          0.08 * Math.sin(elapsed * 6.7 + 1.4) +
+          0.06 * Math.sin(elapsed * 11.3 + 2.8);
+
+        if (gl && glReady && !contextLost && program && uniforms) {
+          gl.useProgram(program);
+          gl.uniform1i(uniforms.u_tex, 0);
+          gl.uniform2f(uniforms.u_resolution, glCanvas.width, glCanvas.height);
+          gl.uniform2f(uniforms.u_imgSize, CONFIG.imgWidth, CONFIG.imgHeight);
+          gl.uniform1f(uniforms.u_time, elapsed);
+          gl.uniform2f(uniforms.u_mouse, mouse.x, mouse.y);
+          gl.uniform1f(uniforms.u_hearth, hearthLevel);
+          gl.uniform1f(uniforms.u_zoomSafety, CONFIG.zoomSafety);
+          gl.uniform1f(uniforms.u_sharpness, CONFIG.casSharpness);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+
+        renderAtmosphere(dt, elapsed, hearthLevel);
+      }
+
+      initAtmosphere();
+      initWebGL();
+      resize();
+      rafId = requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
