@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Milky Way Valley — 阿尔卑斯星河</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #050810;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+    }
+
+    #gl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #050810 url('./assets/artwork.jpg') center / cover no-repeat;
+    }
+
+    #fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+    }
+
+    .hud {
+      position: fixed;
+      top: clamp(26px, 3.8vh, 48px);
+      left: clamp(28px, 3.4vw, 54px);
+      pointer-events: none;
+      color: rgba(242, 246, 255, 0.86);
+      transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.35s ease-out;
+      will-change: opacity, transform;
+    }
+
+    .hud.hidden {
+      display: none;
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+
+    .hud-time {
+      font-size: clamp(38px, 4.6vw, 72px);
+      font-weight: 200;
+      letter-spacing: -0.03em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: rgba(246, 249, 255, 0.9);
+      text-shadow:
+        0 2px 18px rgba(4, 9, 22, 0.65),
+        0 0 32px rgba(140, 178, 255, 0.16);
+    }
+
+    .hud-divider {
+      width: 34px;
+      height: 1px;
+      margin: 10px 0 9px 2px;
+      background: linear-gradient(90deg, rgba(226, 236, 255, 0.55), rgba(226, 236, 255, 0.0));
+    }
+
+    .hud-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-left: 2px;
+      font-size: clamp(11px, 0.95vw, 14px);
+      font-weight: 400;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: rgba(214, 226, 248, 0.64);
+      text-shadow: 0 1px 10px rgba(4, 9, 22, 0.7);
+    }
+
+    .hud-dot {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: rgba(255, 214, 150, 0.78);
+      box-shadow: 0 0 8px rgba(255, 200, 120, 0.65);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <canvas id="fx-canvas"></canvas>
+
+  <div class="hud hidden" id="hud">
+    <div class="hud-time" id="hud-time">--:--</div>
+    <div class="hud-divider"></div>
+    <div class="hud-meta">
+      <span id="hud-date">LOADING</span>
+      <span class="hud-dot"></span>
+      <span>ALPS · MILKY WAY</span>
+    </div>
+  </div>
+
+  <script src="./assets/artwork-data.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      // ====== Wallpaper Configuration ======
+      const CONFIG = {
+        targetFPS: 60,
+        zoomSafety: 1.024,
+        casSharpness: 0.36,
+        showHUD: false,
+        parallaxSky: { x: 0.0032, y: 0.0022 },
+        parallaxValley: { x: 0.0096, y: 0.0062 },
+        meteorMinInterval: 3.6,
+        meteorMaxInterval: 7.4,
+        flickVelocityThreshold: 1.35, // normalized units / sec
+        flickCooldownSec: 0.65
+      };
+
+      const TEX_W = 3840;
+      const TEX_H = 2160;
+      const TEX_ASPECT = TEX_W / TEX_H;
+
+      // Calibrated 20-point Alpine mountain silhouette profile in top-down UV (x, y)
+      const RIDGE_POINTS = [
+        [0.000, 0.538], [0.040, 0.520], [0.095, 0.548], [0.125, 0.610],
+        [0.155, 0.615], [0.200, 0.653], [0.250, 0.670], [0.285, 0.665],
+        [0.350, 0.686], [0.405, 0.675], [0.460, 0.650], [0.530, 0.625],
+        [0.605, 0.598], [0.675, 0.588], [0.745, 0.580], [0.790, 0.564],
+        [0.845, 0.578], [0.895, 0.553], [0.955, 0.535], [1.000, 0.480]
+      ];
+
+      // Real bright star peaks detected directly from the 4K artwork (x, y, weight, rgb)
+      const ACCENT_STARS = [
+        { u: 0.1729, v: 0.2630, size: 1.30, phase: 0.4, speed: 1.35, color: [248, 250, 255] },
+        { u: 0.0385, v: 0.0556, size: 1.00, phase: 2.1, speed: 1.15, color: [215, 224, 255] },
+        { u: 0.1135, v: 0.0315, size: 0.90, phase: 4.3, speed: 1.50, color: [204, 212, 255] },
+        { u: 0.4938, v: 0.1944, size: 1.10, phase: 1.2, speed: 1.25, color: [244, 224, 255] },
+        { u: 0.7677, v: 0.2204, size: 1.15, phase: 3.4, speed: 1.40, color: [226, 222, 255] },
+        { u: 0.9698, v: 0.3389, size: 1.05, phase: 5.0, speed: 1.10, color: [255, 228, 240] },
+        { u: 0.9573, v: 0.3963, size: 0.95, phase: 0.9, speed: 1.60, color: [220, 228, 255] },
+        { u: 0.0375, v: 0.2074, size: 0.88, phase: 2.7, speed: 1.30, color: [195, 218, 255] },
+        { u: 0.1490, v: 0.1519, size: 0.92, phase: 4.8, speed: 1.22, color: [216, 222, 252] },
+        { u: 0.5146, v: 0.0519, size: 0.90, phase: 1.7, speed: 1.48, color: [205, 218, 255] },
+        { u: 0.2385, v: 0.1000, size: 0.86, phase: 3.9, speed: 1.18, color: [200, 212, 255] },
+        { u: 0.5740, v: 0.3815, size: 1.05, phase: 0.2, speed: 1.32, color: [255, 242, 250] },
+        { u: 0.6885, v: 0.2926, size: 0.98, phase: 2.5, speed: 1.44, color: [224, 218, 255] },
+        { u: 0.1823, v: 0.3259, size: 0.94, phase: 5.6, speed: 1.28, color: [228, 220, 255] },
+        { u: 0.4000, v: 0.1778, size: 0.92, phase: 1.5, speed: 1.36, color: [206, 220, 255] },
+        { u: 0.6615, v: 0.4130, size: 0.96, phase: 4.1, speed: 1.20, color: [236, 242, 252] },
+        { u: 0.9656, v: 0.2593, size: 0.85, phase: 3.0, speed: 1.52, color: [196, 222, 255] },
+        { u: 0.9510, v: 0.1759, size: 0.86, phase: 0.7, speed: 1.14, color: [236, 216, 232] }
+      ];
+
+      // ====== DOM Elements ======
+      const glCanvas = document.getElementById('gl-canvas');
+      const fxCanvas = document.getElementById('fx-canvas');
+      const fxCtx = fxCanvas.getContext('2d');
+      const hudEl = document.getElementById('hud');
+      const hudTimeEl = document.getElementById('hud-time');
+      const hudDateEl = document.getElementById('hud-date');
+
+      let showHUD = CONFIG.showHUD;
+      hudEl.classList.toggle('hidden', !showHUD);
+
+      // ====== Viewport & State ======
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+      let isPaused = false;
+      let elapsed = 0;
+      let lastFrameNow = performance.now();
+      let lastDrawNow = 0;
+
+      // Normalized mouse state [0, 1] + smoothed offset [-0.5, 0.5]
+      const mouse = {
+        tx: 0.5,
+        ty: 0.5,
+        x: 0.5,
+        y: 0.5,
+        prevRawX: 0.5,
+        prevRawY: 0.5,
+        prevRawTime: 0,
+        lastFlickTime: -10
+      };
+
+      // ====== Ridge & Coordinate Helpers ======
+      function sampleRidgeY(x) {
+        if (x <= RIDGE_POINTS[0][0]) return RIDGE_POINTS[0][1];
+        const lastIdx = RIDGE_POINTS.length - 1;
+        if (x >= RIDGE_POINTS[lastIdx][0]) return RIDGE_POINTS[lastIdx][1];
+        for (let i = 0; i < lastIdx; i++) {
+          const p0 = RIDGE_POINTS[i];
+          const p1 = RIDGE_POINTS[i + 1];
+          if (x <= p1[0]) {
+            const t = (x - p0[0]) / (p1[0] - p0[0]);
+            return p0[1] + (p1[1] - p0[1]) * t;
+          }
+        }
+        return RIDGE_POINTS[lastIdx][1];
+      }
+
+      function getCoverScale() {
+        const viewAspect = viewW / Math.max(1, viewH);
+        if (viewAspect > TEX_ASPECT) {
+          return { x: 1.0, y: TEX_ASPECT / viewAspect };
+        }
+        return { x: viewAspect / TEX_ASPECT, y: 1.0 };
+      }
+
+      // Map artwork UV (au, av) -> CSS screen pixels (px, py) with exact parallax match
+      function artworkToScreen(au, av, depthMix) {
+        const cover = getCoverScale();
+        const mx = mouse.x - 0.5;
+        const my = mouse.y - 0.5;
+        const offX = mx * (CONFIG.parallaxSky.x + (CONFIG.parallaxValley.x - CONFIG.parallaxSky.x) * depthMix);
+        const offY = my * (CONFIG.parallaxSky.y + (CONFIG.parallaxValley.y - CONFIG.parallaxSky.y) * depthMix);
+        const sx = 0.5 + ((au - 0.5 - offX) * CONFIG.zoomSafety) / cover.x;
+        const sy = 0.5 + ((av - 0.5 - offY) * CONFIG.zoomSafety) / cover.y;
+        return { x: sx * viewW, y: sy * viewH };
+      }
+
+      function screenToArtwork(nx, ny) {
+        const cover = getCoverScale();
+        return {
+          u: 0.5 + ((nx - 0.5) * cover.x) / CONFIG.zoomSafety,
+          v: 0.5 + ((ny - 0.5) * cover.y) / CONFIG.zoomSafety
+        };
+      }
+
+      // ====== HUD Clock ======
+      const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      let lastClockMinute = -1;
+
+      function updateClock(force) {
+        if (!showHUD && !force) return;
+        const now = new Date();
+        const mins = now.getHours() * 60 + now.getMinutes();
+        if (!force && mins === lastClockMinute) return;
+        lastClockMinute = mins;
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        hudTimeEl.textContent = hh + ':' + mm;
+        hudDateEl.textContent =
+          WEEKDAYS[now.getDay()] + ' · ' + MONTHS[now.getMonth()] + ' ' + String(now.getDate()).padStart(2, '0');
+      }
+      updateClock();
+
+      // ====== WebGL Setup ======
+      const gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        preserveDrawingBuffer: true,
+        powerPreference: 'default'
+      });
+
+      const VERT_SRC = [
+        'attribute vec2 a_pos;',
+        'varying vec2 v_uv;',
+        'void main() {',
+        '  v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);',
+        '  gl_Position = vec4(a_pos, 0.0, 1.0);',
+        '}'
+      ].join('\n');
+
+      const FRAG_SRC = [
+        'precision highp float;',
+        'varying vec2 v_uv;',
+        '',
+        'uniform sampler2D u_tex;',
+        'uniform vec2 u_texel;',
+        'uniform vec2 u_resolution;',
+        'uniform float u_texAspect;',
+        'uniform float u_zoom;',
+        'uniform float u_time;',
+        'uniform vec2 u_mouse;',
+        '',
+        'float hash12(vec2 p) {',
+        '  vec3 p3 = fract(vec3(p.xyx) * 0.1031);',
+        '  p3 += dot(p3, p3.yzx + 33.33);',
+        '  return fract((p3.x + p3.y) * p3.z);',
+        '}',
+        '',
+        'float noise2D(vec2 p) {',
+        '  vec2 i = floor(p);',
+        '  vec2 f = fract(p);',
+        '  vec2 u = f * f * (3.0 - 2.0 * f);',
+        '  float a = hash12(i);',
+        '  float b = hash12(i + vec2(1.0, 0.0));',
+        '  float c = hash12(i + vec2(0.0, 1.0));',
+        '  float d = hash12(i + vec2(1.0, 1.0));',
+        '  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);',
+        '}',
+        '',
+        '// Calibrated Alpine mountain silhouette profile in top-down UV',
+        'float ridgeY(float x) {',
+        '  if (x < 0.040) return mix(0.538, 0.520, clamp(x / 0.040, 0.0, 1.0));',
+        '  if (x < 0.095) return mix(0.520, 0.548, (x - 0.040) / 0.055);',
+        '  if (x < 0.125) return mix(0.548, 0.610, (x - 0.095) / 0.030);',
+        '  if (x < 0.155) return mix(0.610, 0.615, (x - 0.125) / 0.030);',
+        '  if (x < 0.200) return mix(0.615, 0.653, (x - 0.155) / 0.045);',
+        '  if (x < 0.250) return mix(0.653, 0.670, (x - 0.200) / 0.050);',
+        '  if (x < 0.285) return mix(0.670, 0.665, (x - 0.250) / 0.035);',
+        '  if (x < 0.350) return mix(0.665, 0.686, (x - 0.285) / 0.065);',
+        '  if (x < 0.405) return mix(0.686, 0.675, (x - 0.350) / 0.055);',
+        '  if (x < 0.460) return mix(0.675, 0.650, (x - 0.405) / 0.055);',
+        '  if (x < 0.530) return mix(0.650, 0.625, (x - 0.460) / 0.070);',
+        '  if (x < 0.605) return mix(0.625, 0.598, (x - 0.530) / 0.075);',
+        '  if (x < 0.675) return mix(0.598, 0.588, (x - 0.605) / 0.070);',
+        '  if (x < 0.745) return mix(0.588, 0.580, (x - 0.675) / 0.070);',
+        '  if (x < 0.790) return mix(0.580, 0.564, (x - 0.745) / 0.045);',
+        '  if (x < 0.845) return mix(0.564, 0.578, (x - 0.790) / 0.055);',
+        '  if (x < 0.895) return mix(0.578, 0.553, (x - 0.845) / 0.050);',
+        '  if (x < 0.955) return mix(0.553, 0.535, (x - 0.895) / 0.060);',
+        '  return mix(0.535, 0.480, clamp((x - 0.955) / 0.045, 0.0, 1.0));',
+        '}',
+        '',
+        '// Calibrated alpine lake mask in the lower valley floor',
+        'float lakeMask(vec2 uv) {',
+        '  float topEdge = smoothstep(0.784, 0.798, uv.y);',
+        '  float t = clamp((uv.y - 0.785) / 0.215, 0.0, 1.0);',
+        '  // Left mountain shoreline dropping into the dark lake',
+        '  float leftBound = mix(0.242, 0.376, pow(t, 1.18));',
+        '  // North/right village shoreline curving down toward bottom-center',
+        '  float rightBound = mix(0.382, 0.656, pow(t, 0.95));',
+        '  // Slight natural cove indentation near headland (y ~ 0.805)',
+        '  rightBound += 0.014 * sin(t * 6.28318) * (1.0 - t);',
+        '  float insideL = smoothstep(leftBound - 0.012, leftBound + 0.012, uv.x);',
+        '  float insideR = 1.0 - smoothstep(rightBound - 0.014, rightBound + 0.010, uv.x);',
+        '  return topEdge * insideL * insideR;',
+        '}',
+        '',
+        '// 5-tap Contrast Adaptive Sharpening + local star peak signal',
+        'vec3 sampleCrisp(vec2 uv, float sharpness, out float starExcess) {',
+        '  vec3 c = texture2D(u_tex, uv).rgb;',
+        '  vec3 n = texture2D(u_tex, uv + vec2(0.0, -u_texel.y)).rgb;',
+        '  vec3 s = texture2D(u_tex, uv + vec2(0.0,  u_texel.y)).rgb;',
+        '  vec3 e = texture2D(u_tex, uv + vec2( u_texel.x, 0.0)).rgb;',
+        '  vec3 w = texture2D(u_tex, uv + vec2(-u_texel.x, 0.0)).rgb;',
+        '',
+        '  vec3 mn = min(c, min(min(n, s), min(e, w)));',
+        '  vec3 mx = max(c, max(max(n, s), max(e, w)));',
+        '  vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);',
+        '  amp = sqrt(amp);',
+        '  vec3 wt = -amp * (sharpness * 0.25);',
+        '  vec3 sharpened = (c + (n + s + e + w) * wt) / (1.0 + 4.0 * wt);',
+        '',
+        '  vec3 avg = (n + s + e + w) * 0.25;',
+        '  float lumC = dot(c, vec3(0.299, 0.587, 0.114));',
+        '  float lumA = dot(avg, vec3(0.299, 0.587, 0.114));',
+        '  starExcess = max(0.0, lumC - lumA);',
+        '  return clamp(sharpened, 0.0, 1.0);',
+        '}',
+        '',
+        'void main() {',
+        '  float viewAspect = u_resolution.x / max(u_resolution.y, 1.0);',
+        '  vec2 coverScale = (viewAspect > u_texAspect)',
+        '    ? vec2(1.0, u_texAspect / viewAspect)',
+        '    : vec2(viewAspect / u_texAspect, 1.0);',
+        '',
+        '  vec2 baseUV = (v_uv - 0.5) * (coverScale / u_zoom) + 0.5;',
+        '',
+        '  // 2.5D depth parallax: distant night sky shifts gently, foreground alpine valley shifts more',
+        '  float baseRidge = ridgeY(clamp(baseUV.x, 0.0, 1.0));',
+        '  float depthGrad = smoothstep(baseRidge - 0.07, baseRidge + 0.09, baseUV.y);',
+        '  float fgRamp = smoothstep(baseRidge, 1.0, baseUV.y);',
+        '  float depthWeight = depthGrad * mix(0.38, 1.0, fgRamp);',
+        '  vec2 parallaxAmp = mix(vec2(0.0032, 0.0022), vec2(0.0096, 0.0062), depthWeight);',
+        '  vec2 uv = baseUV + u_mouse * parallaxAmp;',
+        '',
+        '  // Evaluate calibrated scene masks on parallax-shifted UV',
+        '  float ry = ridgeY(clamp(uv.x, 0.0, 1.0));',
+        '  float skyMask = 1.0 - smoothstep(ry - 0.012, ry + 0.006, uv.y);',
+        '  float valleyMask = smoothstep(ry + 0.025, ry + 0.075, uv.y);',
+        '  float water = lakeMask(uv);',
+        '',
+        '  // Nocturnal alpine lake water ripples (confined strictly to lake surface)',
+        '  vec2 sampleUV = uv;',
+        '  float waterSheen = 0.0;',
+        '  if (water > 0.001) {',
+        '    float persp = mix(1.65, 0.72, clamp((uv.y - 0.785) / 0.215, 0.0, 1.0));',
+        '    float w1 = sin(uv.y * 235.0 * persp - u_time * 1.15 + uv.x * 26.0);',
+        '    float w2 = sin(uv.y * 410.0 * persp + u_time * 0.82 - uv.x * 42.0 + 1.7);',
+        '    float w3 = sin(uv.x * 78.0 + u_time * 0.55 + uv.y * 95.0);',
+        '    float rippleX = (w1 * 0.55 + w2 * 0.30 + w3 * 0.15) * 0.00072 * water;',
+        '    float rippleY = (w2 * 0.60 - w1 * 0.40) * 0.00028 * water;',
+        '    sampleUV += vec2(rippleX, rippleY);',
+        '    waterSheen = (0.5 + 0.5 * w1) * (0.5 + 0.5 * w2) * water;',
+        '  }',
+        '',
+        '  sampleUV = clamp(sampleUV, vec2(0.001), vec2(0.999));',
+        '',
+        '  // Crisp 5-tap CAS texture sampling',
+        '  float starExcess = 0.0;',
+        '  vec3 col = sampleCrisp(sampleUV, 0.36, starExcess);',
+        '  float lum = dot(col, vec3(0.299, 0.587, 0.114));',
+        '',
+        '  // ====== 1. Living Milky Way & Real Starlight Shimmer (Sky Only) ======',
+        '  if (skyMask > 0.001) {',
+        '    // High-frequency organic scintillation modulated onto real stars',
+        '    vec2 cellA = floor(sampleUV * vec2(520.0, 292.0));',
+        '    vec2 cellB = floor(sampleUV * vec2(260.0, 146.0) + 17.3);',
+        '    float rndA = hash12(cellA);',
+        '    float rndB = hash12(cellB);',
+        '    float tw1 = sin(u_time * (2.4 + rndA * 4.4) + rndA * 6.28318);',
+        '    float tw2 = sin(u_time * (1.3 + rndB * 2.8) + rndB * 6.28318);',
+        '    float twinkle = (tw1 * 0.62 + tw2 * 0.38);',
+        '    float starMask = smoothstep(0.022, 0.18, starExcess) * skyMask;',
+        '    // Boost real star sparkle subtly without altering dark night sky',
+        '    col += col * (twinkle * 0.48 + 0.08) * starMask;',
+        '    col += vec3(0.84, 0.90, 1.0) * max(0.0, twinkle) * starExcess * 0.42 * starMask;',
+        '',
+        '    // Sweeping Milky Way galactic core breathing glow along calibrated diagonal',
+        '    vec2 mwA = vec2(0.14, 0.10);',
+        '    vec2 mwB = vec2(0.84, 0.50);',
+        '    vec2 ab = mwB - mwA;',
+        '    float proj = clamp(dot(sampleUV - mwA, ab) / dot(ab, ab), 0.0, 1.0);',
+        '    vec2 closest = mwA + ab * proj;',
+        '    vec2 diff = (sampleUV - closest) * vec2(1.0, 1.45);',
+        '    float distMW = length(diff);',
+        '    float coreFocus = exp(-pow((proj - 0.58) / 0.36, 2.0));',
+        '    float mwBand = exp(-pow(distMW / mix(0.14, 0.21, coreFocus), 2.0)) * skyMask;',
+        '',
+        '    float nebWave = noise2D(sampleUV * vec2(5.2, 4.0) + vec2(u_time * 0.018, -u_time * 0.012));',
+        '    float breath = 0.5 + 0.5 * sin(u_time * 0.34 + proj * 2.8 + nebWave * 2.6);',
+        '    float dustLum = smoothstep(0.08, 0.58, lum);',
+        '    vec3 mwTint = mix(vec3(0.54, 0.66, 0.96), vec3(0.96, 0.78, 0.62), smoothstep(0.32, 0.85, proj));',
+        '    col += mwTint * mwBand * dustLum * (0.045 * breath + 0.018 * nebWave);',
+        '',
+        '    // Subtle teal-gold horizon airglow right above the mountain silhouette',
+        '    float horizonBand = exp(-pow((ry - sampleUV.y) / 0.14, 2.0)) * skyMask;',
+        '    float airPulse = 0.5 + 0.5 * sin(u_time * 0.26 - sampleUV.x * 2.6 + nebWave * 1.8);',
+        '    vec3 airColor = mix(vec3(0.24, 0.54, 0.66), vec3(0.86, 0.66, 0.32), smoothstep(0.25, 0.82, sampleUV.x));',
+        '    col += airColor * horizonBand * (0.022 + 0.026 * airPulse) * smoothstep(0.05, 0.45, lum);',
+        '  }',
+        '',
+        '  // ====== 2. Nocturnal Lake Water Shimmer ======',
+        '  if (water > 0.001) {',
+        '    // Subtle starlight & golden-shore reflection shimmer across calm ripples',
+        '    float warmRefl = smoothstep(0.14, 0.48, col.r - col.b * 0.85);',
+        '    col += mix(vec3(0.06, 0.09, 0.15), vec3(0.32, 0.20, 0.08), warmRefl) * waterSheen * (0.14 + 0.32 * warmRefl);',
+        '  }',
+        '',
+        '  // ====== 3. Warm Golden Village Lights Scintillation (Valley Floor) ======',
+        '  float villageZone = valleyMask * smoothstep(0.65, 0.70, uv.y) * (1.0 - water * 0.75);',
+        '  if (villageZone > 0.001) {',
+        '    float warmRed = smoothstep(0.56, 0.70, col.r);',
+        '    float warmRatio = smoothstep(1.42, 1.78, col.r / max(col.b, 0.01));',
+        '    float villageLight = warmRed * warmRatio * villageZone;',
+        '    if (villageLight > 0.001) {',
+        '      vec2 vCell1 = floor(sampleUV * vec2(340.0, 192.0));',
+        '      vec2 vCell2 = floor(sampleUV * vec2(190.0, 108.0) + 9.4);',
+        '      float r1 = hash12(vCell1);',
+        '      float r2 = hash12(vCell2);',
+        '      float sc1 = sin(u_time * (2.6 + r1 * 4.2) + r1 * 6.28318);',
+        '      float sc2 = sin(u_time * (1.2 + r2 * 2.5) + r2 * 6.28318);',
+        '      float scint = sc1 * 0.60 + sc2 * 0.40;',
+        '      col += col * (scint * 0.24 + 0.06) * villageLight;',
+        '      col += vec3(1.0, 0.74, 0.32) * max(0.0, scint) * 0.14 * villageLight;',
+        '    }',
+        '  }',
+        '',
+        '  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);',
+        '}'
+      ].join('\n');
+
+      let program = null;
+      let uniforms = null;
+      let texture = null;
+      let glReady = false;
+      let loadedImage = null;
+
+      function compileShader(type, source) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, source);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          console.error('Shader compile error:', gl.getShaderInfoLog(sh));
+          gl.deleteShader(sh);
+          return null;
+        }
+        return sh;
+      }
+
+      function initGL() {
+        if (!gl) return false;
+        const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+        const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+        if (!vs || !fs) return false;
+
+        program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          console.error('Program link error:', gl.getProgramInfoLog(program));
+          return false;
+        }
+
+        gl.useProgram(program);
+
+        const quad = new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]);
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+
+        const aPos = gl.getAttribLocation(program, 'a_pos');
+        gl.enableVertexAttribArray(aPos);
+        gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+        uniforms = {
+          u_tex: gl.getUniformLocation(program, 'u_tex'),
+          u_texel: gl.getUniformLocation(program, 'u_texel'),
+          u_resolution: gl.getUniformLocation(program, 'u_resolution'),
+          u_texAspect: gl.getUniformLocation(program, 'u_texAspect'),
+          u_zoom: gl.getUniformLocation(program, 'u_zoom'),
+          u_time: gl.getUniformLocation(program, 'u_time'),
+          u_mouse: gl.getUniformLocation(program, 'u_mouse')
+        };
+
+        gl.uniform1i(uniforms.u_tex, 0);
+        gl.uniform2f(uniforms.u_texel, 1.0 / TEX_W, 1.0 / TEX_H);
+        gl.uniform1f(uniforms.u_texAspect, TEX_ASPECT);
+        gl.uniform1f(uniforms.u_zoom, CONFIG.zoomSafety);
+
+        if (loadedImage) {
+          uploadTexture(loadedImage);
+        }
+        return true;
+      }
+
+      function uploadTexture(img) {
+        if (!gl || !program) return;
+        if (!texture) texture = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
+        glReady = true;
+      }
+
+      if (gl) {
+        initGL();
+        glCanvas.addEventListener('webglcontextlost', function (e) {
+          e.preventDefault();
+          glReady = false;
+        }, false);
+        glCanvas.addEventListener('webglcontextrestored', function () {
+          initGL();
+          resize();
+        }, false);
+      }
+
+      // Load 4K artwork via bundled data URL first (WKWebView file:// safe), fallback to artwork.jpg
+      function loadArtwork() {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = function () {
+          loadedImage = img;
+          uploadTexture(img);
+        };
+        img.onerror = function () {
+          if (img.src.indexOf('data:') === 0) {
+            img.src = './assets/artwork.jpg';
+          }
+        };
+        if (window.WALLPAPER_ARTWORK_DATA_URL) {
+          img.src = window.WALLPAPER_ARTWORK_DATA_URL;
+        } else {
+          img.src = './assets/artwork.jpg';
+        }
+      }
+      loadArtwork();
+
+      // ====== 2D Celestial FX Layer: Shooting Stars & 4-Point Accent Star Glints ======
+      const meteors = [];
+      let nextAutoMeteorAt = 1.6 + Math.random() * 2.4;
+
+      function spawnMeteor(opts) {
+        const fromInteractive = !!(opts && opts.interactive);
+        let sx, sy, angle, speed, length, duration, brightness;
+
+        if (fromInteractive) {
+          // Clamp start safely into the sky above the mountain silhouette
+          const art = screenToArtwork(opts.nx, opts.ny);
+          const clampU = Math.max(0.06, Math.min(0.94, art.u));
+          const maxSkyV = Math.max(0.10, sampleRidgeY(clampU) - 0.14);
+          const clampV = Math.max(0.04, Math.min(maxSkyV, art.v));
+          const pos = artworkToScreen(clampU, clampV, 0.0);
+          sx = pos.x;
+          sy = pos.y;
+
+          if (typeof opts.vx === 'number' && typeof opts.vy === 'number' && Math.hypot(opts.vx, opts.vy) > 0.01) {
+            angle = Math.atan2(opts.vy, opts.vx);
+            // Bias slightly downward if flicked nearly horizontal or steeply upward so it looks like a natural meteor
+            if (Math.sin(angle) < -0.35) {
+              angle = Math.cos(angle) >= 0 ? 0.28 : Math.PI - 0.28;
+            }
+          } else {
+            angle = (clampU > 0.5 ? Math.PI - 0.42 : 0.42) + (Math.random() - 0.5) * 0.28;
+          }
+
+          speed = viewW * (0.44 + Math.random() * 0.22);
+          length = viewW * (0.12 + Math.random() * 0.08);
+          duration = 0.72 + Math.random() * 0.42;
+          brightness = 0.92 + Math.random() * 0.18;
+        } else {
+          // Natural upper-sky meteor originating across the starry expanse
+          const u = 0.08 + Math.random() * 0.84;
+          const v = 0.03 + Math.random() * 0.26;
+          const pos = artworkToScreen(u, v, 0.0);
+          sx = pos.x;
+          sy = pos.y;
+
+          // Natural downward diagonal trajectory (mostly left-to-right or right-to-left)
+          const goRight = u < 0.55 ? (Math.random() < 0.75) : (Math.random() < 0.25);
+          angle = goRight
+            ? (0.28 + Math.random() * 0.34)
+            : (Math.PI - 0.28 - Math.random() * 0.34);
+
+          speed = viewW * (0.36 + Math.random() * 0.24);
+          length = viewW * (0.09 + Math.random() * 0.09);
+          duration = 0.68 + Math.random() * 0.52;
+          brightness = 0.72 + Math.random() * 0.30;
+        }
+
+        // Cool starlight-white or faint icy-cyan / warm-gold tint
+        const tintRoll = Math.random();
+        let tint;
+        if (tintRoll < 0.62) {
+          tint = [235, 244, 255];
+        } else if (tintRoll < 0.86) {
+          tint = [196, 228, 255];
+        } else {
+          tint = [255, 236, 206];
+        }
+
+        meteors.push({
+          x: sx,
+          y: sy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          angle: angle,
+          length: length,
+          age: 0,
+          duration: duration,
+          brightness: brightness,
+          tint: tint,
+          width: 1.15 + Math.random() * 0.75
+        });
+
+        if (meteors.length > 10) {
+          meteors.shift();
+        }
+      }
+
+      function clipToSky(ctx) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(viewW, 0);
+        // Trace the mountain silhouette from right to left using mid-ridge parallax match
+        for (let i = RIDGE_POINTS.length - 1; i >= 0; i--) {
+          const p = artworkToScreen(RIDGE_POINTS[i][0], RIDGE_POINTS[i][1] + 0.002, 0.36);
+          ctx.lineTo(p.x, p.y);
+        }
+        // Extend cleanly to left edge
+        const leftEdge = artworkToScreen(0.0, RIDGE_POINTS[0][1] + 0.002, 0.36);
+        ctx.lineTo(0, leftEdge.y);
+        ctx.closePath();
+        ctx.clip();
+      }
+
+      function drawAccentStars(ctx) {
+        const scaleBase = Math.max(0.85, Math.min(1.45, viewW / 1920));
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        for (let i = 0; i < ACCENT_STARS.length; i++) {
+          const s = ACCENT_STARS[i];
+          const pos = artworkToScreen(s.u, s.v, 0.0);
+          if (pos.x < -20 || pos.x > viewW + 20 || pos.y < -20 || pos.y > viewH + 20) continue;
+
+          // Smooth breathing + subtle harmonic glint
+          const w1 = Math.sin(elapsed * s.speed + s.phase);
+          const w2 = Math.sin(elapsed * (s.speed * 1.73) + s.phase * 1.9);
+          const pulse = 0.5 + 0.5 * (w1 * 0.65 + w2 * 0.35);
+          const alpha = 0.16 + 0.44 * pulse * pulse;
+          const arm = (5.2 + 5.6 * pulse) * s.size * scaleBase;
+          const r = s.color[0];
+          const g = s.color[1];
+          const b = s.color[2];
+
+          // Soft circular starlight halo
+          const haloR = arm * 0.85;
+          const grad = ctx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, haloR);
+          grad.addColorStop(0, 'rgba(' + r + ',' + g + ',' + b + ',' + (alpha * 0.58).toFixed(3) + ')');
+          grad.addColorStop(0.35, 'rgba(' + r + ',' + g + ',' + b + ',' + (alpha * 0.16).toFixed(3) + ')');
+          grad.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, haloR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Delicate 4-point diffraction spikes
+          ctx.lineWidth = Math.max(0.75, 0.85 * scaleBase);
+
+          const hGrad = ctx.createLinearGradient(pos.x - arm, pos.y, pos.x + arm, pos.y);
+          hGrad.addColorStop(0, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+          hGrad.addColorStop(0.5, 'rgba(' + r + ',' + g + ',' + b + ',' + (alpha * 0.85).toFixed(3) + ')');
+          hGrad.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+          ctx.strokeStyle = hGrad;
+          ctx.beginPath();
+          ctx.moveTo(pos.x - arm, pos.y);
+          ctx.lineTo(pos.x + arm, pos.y);
+          ctx.stroke();
+
+          const vGrad = ctx.createLinearGradient(pos.x, pos.y - arm, pos.x, pos.y + arm);
+          vGrad.addColorStop(0, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+          vGrad.addColorStop(0.5, 'rgba(' + r + ',' + g + ',' + b + ',' + (alpha * 0.85).toFixed(3) + ')');
+          vGrad.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+          ctx.strokeStyle = vGrad;
+          ctx.beginPath();
+          ctx.moveTo(pos.x, pos.y - arm);
+          ctx.lineTo(pos.x, pos.y + arm);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function updateAndDrawMeteors(ctx, dt) {
+        if (elapsed >= nextAutoMeteorAt) {
+          spawnMeteor({ interactive: false });
+          nextAutoMeteorAt =
+            elapsed + CONFIG.meteorMinInterval + Math.random() * (CONFIG.meteorMaxInterval - CONFIG.meteorMinInterval);
+        }
+
+        if (meteors.length === 0) return;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+
+        for (let i = meteors.length - 1; i >= 0; i--) {
+          const m = meteors[i];
+          m.age += dt;
+          if (m.age >= m.duration) {
+            meteors.splice(i, 1);
+            continue;
+          }
+
+          m.x += m.vx * dt;
+          m.y += m.vy * dt;
+
+          const p = m.age / m.duration;
+          // Crisp fast flare-in, smooth long tail decay
+          const env = Math.sin(Math.min(1, p / 0.16) * (Math.PI * 0.5)) * Math.pow(1.0 - p, 1.45);
+          const alpha = env * m.brightness;
+          if (alpha <= 0.005) continue;
+
+          const tailLen = m.length * (0.45 + 0.75 * Math.sin(p * Math.PI));
+          const ux = Math.cos(m.angle);
+          const uy = Math.sin(m.angle);
+          const tx = m.x - ux * tailLen;
+          const ty = m.y - uy * tailLen;
+
+          const tr = m.tint[0];
+          const tg = m.tint[1];
+          const tb = m.tint[2];
+
+          // Outer ionized trail glow
+          const outerGrad = ctx.createLinearGradient(m.x, m.y, tx, ty);
+          outerGrad.addColorStop(0, 'rgba(' + tr + ',' + tg + ',' + tb + ',' + (alpha * 0.55).toFixed(3) + ')');
+          outerGrad.addColorStop(0.28, 'rgba(' + tr + ',' + tg + ',' + tb + ',' + (alpha * 0.22).toFixed(3) + ')');
+          outerGrad.addColorStop(1, 'rgba(' + tr + ',' + tg + ',' + tb + ',0)');
+          ctx.strokeStyle = outerGrad;
+          ctx.lineWidth = m.width * 3.1;
+          ctx.beginPath();
+          ctx.moveTo(m.x, m.y);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+
+          // Crisp luminous white-hot core streak
+          const coreGrad = ctx.createLinearGradient(m.x, m.y, tx, ty);
+          coreGrad.addColorStop(0, 'rgba(255,255,255,' + Math.min(1, alpha * 1.1).toFixed(3) + ')');
+          coreGrad.addColorStop(0.22, 'rgba(' + tr + ',' + tg + ',' + tb + ',' + (alpha * 0.75).toFixed(3) + ')');
+          coreGrad.addColorStop(1, 'rgba(' + tr + ',' + tg + ',' + tb + ',0)');
+          ctx.strokeStyle = coreGrad;
+          ctx.lineWidth = m.width;
+          ctx.beginPath();
+          ctx.moveTo(m.x, m.y);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+
+          // Luminous meteor head bloom
+          const headR = m.width * 5.2;
+          const headGrad = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, headR);
+          headGrad.addColorStop(0, 'rgba(255,255,255,' + Math.min(1, alpha * 1.05).toFixed(3) + ')');
+          headGrad.addColorStop(0.35, 'rgba(' + tr + ',' + tg + ',' + tb + ',' + (alpha * 0.48).toFixed(3) + ')');
+          headGrad.addColorStop(1, 'rgba(' + tr + ',' + tg + ',' + tb + ',0)');
+          ctx.fillStyle = headGrad;
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, headR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      // ====== Resize ======
+      function resize() {
+        viewW = Math.max(1, window.innerWidth);
+        viewH = Math.max(1, window.innerHeight);
+        dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+
+        const pw = Math.floor(viewW * dpr);
+        const ph = Math.floor(viewH * dpr);
+
+        glCanvas.width = pw;
+        glCanvas.height = ph;
+        fxCanvas.width = pw;
+        fxCanvas.height = ph;
+
+        if (gl) {
+          gl.viewport(0, 0, pw, ph);
+        }
+        fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      // ====== Mouse & Interactive Wishing-Star Input ======
+      function handleNormalizedMouse(nx, ny) {
+        const clampedX = Math.max(0, Math.min(1, Number(nx) || 0.5));
+        const clampedY = Math.max(0, Math.min(1, Number(ny) || 0.5));
+        mouse.tx = clampedX;
+        mouse.ty = clampedY;
+
+        const nowSec = performance.now() * 0.001;
+        if (mouse.prevRawTime > 0) {
+          const dtRaw = nowSec - mouse.prevRawTime;
+          if (dtRaw > 0.004 && dtRaw < 0.14) {
+            const dx = clampedX - mouse.prevRawX;
+            const dy = clampedY - mouse.prevRawY;
+            const vel = Math.hypot(dx, dy) / dtRaw;
+            if (vel > CONFIG.flickVelocityThreshold && (elapsed - mouse.lastFlickTime) > CONFIG.flickCooldownSec) {
+              mouse.lastFlickTime = elapsed;
+              spawnMeteor({
+                interactive: true,
+                nx: clampedX,
+                ny: clampedY,
+                vx: dx * viewW,
+                vy: dy * viewH
+              });
+            }
+          }
+        }
+        mouse.prevRawX = clampedX;
+        mouse.prevRawY = clampedY;
+        mouse.prevRawTime = nowSec;
+      }
+
+      window.addEventListener('mousemove', function (e) {
+        handleNormalizedMouse(e.clientX / Math.max(1, viewW), e.clientY / Math.max(1, viewH));
+      });
+
+      window.addEventListener('mousedown', function (e) {
+        if (e.button !== 0) return;
+        const nx = e.clientX / Math.max(1, viewW);
+        const ny = e.clientY / Math.max(1, viewH);
+        spawnMeteor({ interactive: true, nx: nx, ny: ny });
+      });
+
+      window.addEventListener('keydown', function (e) {
+        if (e.key === 'h' || e.key === 'H') {
+          window.__wallpaperSetShowClock(!showHUD);
+        }
+      });
+
+      // ====== Standard macOS Host Hooks ======
+      window.__wallpaperSetShowClock = function (show) {
+        showHUD = Boolean(show);
+        CONFIG.showHUD = showHUD;
+        hudEl.classList.toggle('hidden', !showHUD);
+        if (showHUD) {
+          updateClock(true);
+        }
+      };
+
+      window.__wallpaperMouseMove = function (nx, ny) {
+        handleNormalizedMouse(nx, ny);
+      };
+
+      window.__wallpaperSetPaused = function (paused) {
+        isPaused = !!paused;
+        if (!isPaused) {
+          lastFrameNow = performance.now();
+        }
+      };
+
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) {
+          isPaused = true;
+        } else {
+          isPaused = false;
+          lastFrameNow = performance.now();
+        }
+      });
+
+      // ====== Main Render Loop ======
+      const frameIntervalMs = 1000 / CONFIG.targetFPS;
+
+      function render(now) {
+        requestAnimationFrame(render);
+        if (isPaused) return;
+        if (now - lastDrawNow < frameIntervalMs - 1.5) return;
+
+        const dt = Math.min(Math.max((now - lastFrameNow) * 0.001, 0), 0.04);
+        lastFrameNow = now;
+        lastDrawNow = now;
+        elapsed += dt;
+
+        // Smooth inertial mouse easing
+        const ease = 1.0 - Math.exp(-dt * 6.5);
+        mouse.x += (mouse.tx - mouse.x) * ease;
+        mouse.y += (mouse.ty - mouse.y) * ease;
+
+        // Subtle HUD counter-parallax
+        if (showHUD) {
+          const hx = (0.5 - mouse.x) * 6.0;
+          const hy = (0.5 - mouse.y) * 4.0;
+          hudEl.style.transform = 'translate3d(' + hx.toFixed(2) + 'px,' + hy.toFixed(2) + 'px,0)';
+        }
+        updateClock();
+
+        // 1. WebGL 4K Retina shader pass
+        if (gl && glReady && uniforms) {
+          gl.useProgram(program);
+          gl.uniform2f(uniforms.u_resolution, glCanvas.width, glCanvas.height);
+          gl.uniform1f(uniforms.u_time, elapsed);
+          gl.uniform2f(uniforms.u_mouse, mouse.x - 0.5, mouse.y - 0.5);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+
+        // 2. 2D Canvas celestial overlay clipped strictly above mountain silhouette
+        fxCtx.clearRect(0, 0, viewW, viewH);
+        fxCtx.save();
+        clipToSky(fxCtx);
+        drawAccentStars(fxCtx);
+        updateAndDrawMeteors(fxCtx, dt);
+        fxCtx.restore();
+      }
+
+      requestAnimationFrame(render);
+    })();
+  </script>
+</body>
+</html>
