@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aurora Clock — 动态壁纸</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #060913;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+    }
+
+    #canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .hud {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      transition: transform 0.25s ease-out;
+    }
+
+    .hud.is-hidden {
+      display: none;
+    }
+
+    .time {
+      font-size: clamp(64px, 11vw, 152px);
+      font-weight: 200;
+      letter-spacing: -0.04em;
+      color: rgba(255, 255, 255, 0.88);
+      text-shadow: 0 12px 48px rgba(0, 0, 0, 0.45);
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+    }
+
+    .date {
+      margin-top: 14px;
+      font-size: clamp(14px, 1.6vw, 22px);
+      font-weight: 400;
+      letter-spacing: 0.16em;
+      color: rgba(255, 255, 255, 0.56);
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div class="hud is-hidden" id="hud">
+    <div class="time" id="time">--:--</div>
+    <div class="date" id="date">Loading...</div>
+  </div>
+
+  <script>
+    // ====== 壁纸自定义配置 ======
+    const CONFIG = {
+      targetFPS: 30,        // 30fps 兼顾丝滑与笔记本省电
+      particleCount: 75,    // 星尘数量
+      showClock: false,     // 是否显示中央时钟（默认隐藏，可由宿主或 H 键切换）
+      parallaxStrength: 18  // 鼠标视差位移强度 (px)
+    };
+
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const hud = document.getElementById('hud');
+    const timeEl = document.getElementById('time');
+    const dateEl = document.getElementById('date');
+
+    hud.classList.toggle('is-hidden', !CONFIG.showClock);
+
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.5); // 适度限制像素比，降低 GPU 负担
+
+    // 鼠标归一化坐标 [0, 1] 与平滑插值
+    const mouse = { tx: 0.5, ty: 0.5, x: 0.5, y: 0.5 };
+
+    // 极光流体色团
+    const blobs = [
+      { bx: 0.22, by: 0.30, r: 0.48, speed: 0.00032, phase: 0.0, color: [56, 189, 248] },  // Cyan
+      { bx: 0.78, by: 0.35, r: 0.52, speed: 0.00027, phase: 2.1, color: [139, 92, 246] },  // Violet
+      { bx: 0.50, by: 0.78, r: 0.55, speed: 0.00024, phase: 4.2, color: [16, 185, 129] },  // Emerald
+      { bx: 0.32, by: 0.72, r: 0.42, speed: 0.00035, phase: 1.4, color: [236, 72, 153] }   // Pink
+    ];
+
+    // 浮动星尘粒子
+    const particles = Array.from({ length: CONFIG.particleCount }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: Math.random() * 1.8 + 0.5,
+      vx: (Math.random() - 0.5) * 0.00018,
+      vy: -Math.random() * 0.00022 - 0.00005,
+      alpha: Math.random() * 0.55 + 0.2,
+      twinkle: Math.random() * Math.PI * 2
+    }));
+
+    function resize() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    // 浏览器预览时响应本地鼠标移动
+    window.addEventListener('mousemove', (e) => {
+      mouse.tx = e.clientX / Math.max(width, 1);
+      mouse.ty = e.clientY / Math.max(height, 1);
+    });
+
+    // ====== 与 macOS 原生宿主通信的标准钩子 ======
+    window.__wallpaperMouseMove = (nx, ny) => {
+      mouse.tx = Math.max(0, Math.min(1, nx));
+      mouse.ty = Math.max(0, Math.min(1, ny));
+    };
+
+    let pausedByHost = false;
+    let rafId = null;
+    let lastFrameTime = 0;
+    const frameInterval = 1000 / CONFIG.targetFPS;
+
+    window.__wallpaperSetPaused = (paused) => {
+      pausedByHost = Boolean(paused);
+      if (!pausedByHost && !document.hidden && rafId === null) {
+        lastFrameTime = performance.now();
+        rafId = requestAnimationFrame(loop);
+      }
+    };
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !pausedByHost && rafId === null) {
+        lastFrameTime = performance.now();
+        rafId = requestAnimationFrame(loop);
+      }
+    });
+
+    // 时钟更新（每秒检查一次）
+    let lastClockKey = '';
+    function updateClock(force) {
+      if (!CONFIG.showClock && !force) return;
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const key = `${hh}:${mm}:${now.getDate()}`;
+      if (!force && key === lastClockKey) return;
+      lastClockKey = key;
+
+      timeEl.textContent = `${hh}:${mm}`;
+      dateEl.textContent = now.toLocaleDateString('zh-CN', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        weekday: 'long'
+      });
+    }
+
+    window.__wallpaperSetShowClock = (show) => {
+      CONFIG.showClock = Boolean(show);
+      hud.classList.toggle('is-hidden', !CONFIG.showClock);
+      if (CONFIG.showClock) {
+        updateClock(true);
+      }
+    };
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'h' || e.key === 'H') {
+        window.__wallpaperSetShowClock(!CONFIG.showClock);
+      }
+    });
+
+    updateClock();
+    setInterval(updateClock, 1000);
+
+    function render(now) {
+      // 平滑鼠标位置
+      mouse.x += (mouse.tx - mouse.x) * 0.06;
+      mouse.y += (mouse.ty - mouse.y) * 0.06;
+
+      // 时钟轻微视差
+      if (CONFIG.showClock) {
+        const dx = (mouse.x - 0.5) * -CONFIG.parallaxStrength;
+        const dy = (mouse.y - 0.5) * -CONFIG.parallaxStrength;
+        hud.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+      }
+
+      // 深空背景底色
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = '#060913';
+      ctx.fillRect(0, 0, width, height);
+
+      // 混合极光色团
+      ctx.globalCompositeOperation = 'screen';
+      const maxDim = Math.max(width, height);
+
+      for (const b of blobs) {
+        const t = now * b.speed + b.phase;
+        const offsetX = Math.sin(t) * 0.14 + (mouse.x - 0.5) * 0.09;
+        const offsetY = Math.cos(t * 0.85) * 0.12 + (mouse.y - 0.5) * 0.09;
+        const cx = (b.bx + offsetX) * width;
+        const cy = (b.by + offsetY) * height;
+        const radius = b.r * maxDim;
+
+        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+        const [r, g, bl] = b.color;
+        grad.addColorStop(0, `rgba(${r}, ${g}, ${bl}, 0.34)`);
+        grad.addColorStop(0.45, `rgba(${r}, ${g}, ${bl}, 0.13)`);
+        grad.addColorStop(1, `rgba(${r}, ${g}, ${bl}, 0)`);
+
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      // 鼠标柔和聚光
+      const mx = mouse.x * width;
+      const my = mouse.y * height;
+      const cursorGrad = ctx.createRadialGradient(mx, my, 0, mx, my, maxDim * 0.22);
+      cursorGrad.addColorStop(0, 'rgba(186, 230, 253, 0.14)');
+      cursorGrad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+      ctx.fillStyle = cursorGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      // 绘制漂浮星尘
+      ctx.globalCompositeOperation = 'lighter';
+      for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        if (p.y < -0.02) {
+          p.y = 1.02;
+          p.x = Math.random();
+        }
+        if (p.x < -0.02) p.x = 1.02;
+        if (p.x > 1.02) p.x = -0.02;
+
+        const twinkle = 0.6 + 0.4 * Math.sin(now * 0.002 + p.twinkle);
+        const px = p.x * width + (mouse.x - 0.5) * 24 * (p.r / 2);
+        const py = p.y * height + (mouse.y - 0.5) * 24 * (p.r / 2);
+
+        ctx.beginPath();
+        ctx.arc(px, py, p.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(226, 232, 240, ${(p.alpha * twinkle).toFixed(3)})`;
+        ctx.fill();
+      }
+    }
+
+    function loop(now) {
+      if (pausedByHost || document.hidden) {
+        rafId = null;
+        return;
+      }
+      if (now - lastFrameTime >= frameInterval) {
+        lastFrameTime = now;
+        render(now);
+      }
+      rafId = requestAnimationFrame(loop);
+    }
+
+    rafId = requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

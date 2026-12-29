@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sunset Sky — 落日云海少女</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #231928;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", "PingFang SC", sans-serif;
+    }
+
+    #gl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+      background: #231928 url('./assets/artwork.jpg') center / cover no-repeat;
+    }
+
+    #fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    #hud {
+      position: fixed;
+      left: clamp(28px, 3.2vw, 56px);
+      bottom: clamp(24px, 3.2vh, 48px);
+      z-index: 3;
+      pointer-events: none;
+      color: rgba(255, 248, 238, 0.93);
+      transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    #hud.hidden {
+      display: none;
+      opacity: 0;
+      transform: translateY(8px);
+    }
+
+    .hud-accent {
+      width: 34px;
+      height: 1.5px;
+      margin-bottom: 10px;
+      background: linear-gradient(90deg, rgba(255, 214, 148, 0.92), rgba(255, 174, 132, 0.15));
+      box-shadow: 0 0 10px rgba(255, 198, 120, 0.55);
+      border-radius: 2px;
+    }
+
+    .hud-time {
+      font-size: clamp(38px, 4.4vw, 68px);
+      font-weight: 200;
+      letter-spacing: 0.06em;
+      line-height: 1.02;
+      font-variant-numeric: tabular-nums;
+      color: rgba(255, 250, 242, 0.95);
+      text-shadow:
+        0 2px 22px rgba(255, 184, 108, 0.44),
+        0 1px 10px rgba(38, 22, 46, 0.52);
+    }
+
+    .hud-colon {
+      display: inline-block;
+      margin: 0 0.02em;
+      opacity: 0.88;
+      animation: colonBreath 2.6s ease-in-out infinite;
+    }
+
+    @keyframes colonBreath {
+      0%, 100% { opacity: 0.92; }
+      50% { opacity: 0.42; }
+    }
+
+    .hud-meta {
+      margin-top: 8px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: clamp(11px, 0.95vw, 14px);
+      font-weight: 300;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: rgba(255, 238, 218, 0.82);
+      text-shadow:
+        0 1px 14px rgba(255, 176, 104, 0.36),
+        0 1px 6px rgba(34, 20, 44, 0.55);
+    }
+
+    .hud-sep {
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: rgba(255, 214, 152, 0.78);
+      box-shadow: 0 0 6px rgba(255, 198, 118, 0.65);
+    }
+
+    .hud-subtitle {
+      font-family: "Hiragino Mincho ProN", "Songti SC", "STSong", "PingFang SC", serif;
+      letter-spacing: 0.26em;
+      font-size: clamp(11px, 0.92vw, 13.5px);
+      color: rgba(255, 228, 196, 0.78);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <canvas id="fx-canvas"></canvas>
+
+  <div id="hud" class="hidden" aria-hidden="true">
+    <div class="hud-accent"></div>
+    <div class="hud-time">
+      <span id="hud-hour">18</span><span class="hud-colon">:</span><span id="hud-min">00</span>
+    </div>
+    <div class="hud-meta">
+      <span id="hud-date">MON · DEC 28</span>
+      <span class="hud-sep"></span>
+      <span class="hud-subtitle">落日云海</span>
+    </div>
+  </div>
+
+  <script src="./assets/artwork-data.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const CONFIG = {
+        targetFPS: 60,
+        maxDPR: 2.0,
+        zoomSafety: 1.028,
+        showHUD: false,
+        moteCount: 54,
+        dandelionCount: 14,
+        sunOriginUV: { x: 0.262, y: 0.772 }
+      };
+
+      const glCanvas = document.getElementById('gl-canvas');
+      const fxCanvas = document.getElementById('fx-canvas');
+      const fxCtx = fxCanvas.getContext('2d', { alpha: true });
+      const hudEl = document.getElementById('hud');
+      const hudHourEl = document.getElementById('hud-hour');
+      const hudMinEl = document.getElementById('hud-min');
+      const hudDateEl = document.getElementById('hud-date');
+
+      function syncHUDVisibility() {
+        hudEl.classList.toggle('hidden', !CONFIG.showHUD);
+      }
+      syncHUDVisibility();
+
+      // ====== Minimalist Clock HUD ======
+      const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      let lastMinuteKey = '';
+
+      function updateClock(force) {
+        if (!CONFIG.showHUD && !force) return;
+        const now = new Date();
+        const key = now.getFullYear() + '-' + now.getMonth() + '-' + now.getDate() + '-' + now.getHours() + '-' + now.getMinutes();
+        if (!force && key === lastMinuteKey) return;
+        lastMinuteKey = key;
+
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        hudHourEl.textContent = hh;
+        hudMinEl.textContent = mm;
+        hudDateEl.textContent = WEEKDAYS[now.getDay()] + ' · ' + MONTHS[now.getMonth()] + ' ' + String(now.getDate()).padStart(2, '0');
+      }
+      updateClock();
+
+      // ====== State & Interaction ======
+      let viewW = window.innerWidth || 1920;
+      let viewH = window.innerHeight || 1080;
+      let dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+      let texW = 3840;
+      let texH = 2160;
+
+      const mouse = {
+        tx: 0.5,
+        ty: 0.5,
+        x: 0.5,
+        y: 0.5,
+        vx: 0,
+        vy: 0,
+        lastTx: 0.5,
+        lastTy: 0.5,
+        active: 0
+      };
+
+      let animTime = 0;
+      let windGust = 1.0;
+      let pausedByHost = false;
+      let rafId = null;
+      let lastFrameTime = performance.now();
+      const frameInterval = 1000 / CONFIG.targetFPS;
+      let clockAccum = 0;
+
+      function updateMouseTarget(nx, ny) {
+        const cx = Math.max(0, Math.min(1, Number(nx)));
+        const cy = Math.max(0, Math.min(1, Number(ny)));
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+        const dx = cx - mouse.lastTx;
+        const dy = cy - mouse.lastTy;
+        mouse.vx = Math.max(-0.18, Math.min(0.18, mouse.vx * 0.65 + dx * 2.4));
+        mouse.vy = Math.max(-0.18, Math.min(0.18, mouse.vy * 0.65 + dy * 2.4));
+        mouse.lastTx = cx;
+        mouse.lastTy = cy;
+        mouse.tx = cx;
+        mouse.ty = cy;
+        mouse.active = 1.0;
+      }
+
+      window.addEventListener('mousemove', (e) => {
+        updateMouseTarget(e.clientX / Math.max(viewW, 1), e.clientY / Math.max(viewH, 1));
+      }, { passive: true });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'h' || e.key === 'H') {
+          window.__wallpaperSetShowClock(!CONFIG.showHUD);
+        }
+      });
+
+      // ====== Standard macOS Host Hooks ======
+      window.__wallpaperSetShowClock = (show) => {
+        CONFIG.showHUD = Boolean(show);
+        syncHUDVisibility();
+        if (CONFIG.showHUD) {
+          updateClock(true);
+        }
+      };
+
+      window.__wallpaperMouseMove = (nx, ny) => {
+        updateMouseTarget(nx, ny);
+      };
+
+      window.__wallpaperSetPaused = (paused) => {
+        pausedByHost = Boolean(paused);
+        if (!pausedByHost && !document.hidden && rafId === null) {
+          lastFrameTime = performance.now();
+          rafId = requestAnimationFrame(loop);
+        }
+      };
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && !pausedByHost && rafId === null) {
+          lastFrameTime = performance.now();
+          rafId = requestAnimationFrame(loop);
+        }
+      });
+
+      // ====== WebGL Setup (macOS WKWebView hardened) ======
+      const gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        preserveDrawingBuffer: true,
+        powerPreference: 'default'
+      });
+
+      let glReady = false;
+      let program = null;
+      let texture = null;
+      let uniforms = null;
+      let posBuffer = null;
+      let loadedImage = null;
+
+      const VERT_SRC = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          // v_uv: (0,0) top-left, (1,1) bottom-right (matches artwork grid & 2D canvas)
+          v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      const FRAG_SRC = `
+        precision highp float;
+
+        varying vec2 v_uv;
+
+        uniform sampler2D u_tex;
+        uniform vec2 u_texelSize;
+        uniform vec2 u_resolution;
+        uniform float u_imageAspect;
+        uniform float u_zoomSafety;
+        uniform float u_time;
+        uniform vec2 u_mouse;
+        uniform float u_windGust;
+
+        float ellipseMask(vec2 p, vec2 center, vec2 radii, float inner, float outer) {
+          float d = length((p - center) / radii);
+          return 1.0 - smoothstep(inner, outer, d);
+        }
+
+        float capsuleDist(vec2 p, vec2 a, vec2 b) {
+          vec2 pa = p - a;
+          vec2 ba = b - a;
+          float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+          return length(pa - ba * h);
+        }
+
+        float capsuleMask(vec2 p, vec2 a, vec2 b, float rInner, float rOuter) {
+          float d = capsuleDist(p, a, b);
+          return 1.0 - smoothstep(rInner, rOuter, d);
+        }
+
+        // Smooth analytical foreground silhouette of the anime girl for 2.5D parallax
+        float girlSilhouette(vec2 p) {
+          float m = 0.0;
+          // Head & hair dome
+          m = max(m, ellipseMask(p, vec2(0.503, 0.505), vec2(0.056, 0.072), 0.55, 1.18));
+          // Ahoge curl at top of head
+          m = max(m, ellipseMask(p, vec2(0.505, 0.422), vec2(0.032, 0.044), 0.45, 1.15));
+          // Neck & collar
+          m = max(m, ellipseMask(p, vec2(0.496, 0.580), vec2(0.034, 0.046), 0.50, 1.15));
+          // Torso & white shirt
+          m = max(m, capsuleMask(p, vec2(0.496, 0.625), vec2(0.488, 0.855), 0.038, 0.068));
+          // Outstretched right arm & open hand
+          m = max(m, capsuleMask(p, vec2(0.516, 0.676), vec2(0.578, 0.822), 0.018, 0.044));
+          // Pleated navy skirt + wind-swept right tail
+          m = max(m, ellipseMask(p, vec2(0.514, 0.916), vec2(0.080, 0.086), 0.55, 1.18));
+          // Lower legs
+          m = max(m, ellipseMask(p, vec2(0.488, 0.980), vec2(0.034, 0.042), 0.55, 1.15));
+          return clamp(m, 0.0, 1.0);
+        }
+
+        // Background cumulus & low horizon cloud regions
+        float cloudRegion(vec2 p) {
+          float rightTower = smoothstep(0.54, 0.68, p.x) * smoothstep(0.01, 0.14, p.y);
+          float rightLow = smoothstep(0.50, 0.62, p.x) * smoothstep(0.52, 0.72, p.y);
+          float leftBank = (1.0 - smoothstep(0.32, 0.48, p.x)) * smoothstep(0.65, 0.78, p.y);
+          return clamp(max(max(rightTower, rightLow), leftBank), 0.0, 1.0);
+        }
+
+        // Cover-fit viewport UV into native 16:9 artwork UV with safety zoom
+        vec2 coverUV(vec2 uv) {
+          float viewAspect = u_resolution.x / max(u_resolution.y, 1.0);
+          vec2 scale = vec2(1.0);
+          if (viewAspect > u_imageAspect) {
+            scale.y = u_imageAspect / viewAspect;
+          } else {
+            scale.x = viewAspect / u_imageAspect;
+          }
+          vec2 centered = (uv - 0.5) * scale / u_zoomSafety;
+          return centered + 0.5;
+        }
+
+        // 5-tap Contrast Adaptive Sharpening (CAS) for razor-sharp 4K Retina rendering
+        vec3 sampleCrisp(vec2 uv, float sharpness) {
+          vec2 t = u_texelSize;
+          vec3 c = texture2D(u_tex, uv).rgb;
+          vec3 n = texture2D(u_tex, uv + vec2(0.0, -t.y)).rgb;
+          vec3 s = texture2D(u_tex, uv + vec2(0.0,  t.y)).rgb;
+          vec3 e = texture2D(u_tex, uv + vec2( t.x, 0.0)).rgb;
+          vec3 w = texture2D(u_tex, uv + vec2(-t.x, 0.0)).rgb;
+
+          vec3 mn = min(c, min(min(n, s), min(e, w)));
+          vec3 mx = max(c, max(max(n, s), max(e, w)));
+          vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);
+          amp = sqrt(amp);
+          vec3 weight = -amp * (sharpness * 0.25);
+          vec3 sharpened = (c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
+          return clamp(sharpened, 0.0, 1.0);
+        }
+
+        void main() {
+          vec2 baseUV = coverUV(v_uv);
+
+          // ====== 2.5D Multi-Layer Parallax ======
+          float girlFG = girlSilhouette(baseUV);
+          float cloudsMid = cloudRegion(baseUV) * (1.0 - girlFG);
+
+          float layerDepth = mix(0.24, 0.58, cloudsMid);
+          layerDepth = mix(layerDepth, 1.12, girlFG);
+
+          vec2 parallaxShift = -u_mouse * vec2(0.0098, 0.0060) * layerDepth;
+          vec2 uvP = baseUV + parallaxShift;
+          vec2 uvFinal = uvP;
+
+          // Re-evaluate masks in artwork-locked uvP so local animation never drifts under parallax
+          float girlMask = girlSilhouette(uvP);
+          float skyClouds = cloudRegion(uvP) * (1.0 - girlMask);
+
+          // ====== 1. Face & Head Core Protection (100% undistorted) ======
+          float faceProtect = ellipseMask(uvP, vec2(0.493, 0.506), vec2(0.036, 0.058), 0.62, 1.12);
+          float neckProtect = ellipseMask(uvP, vec2(0.492, 0.572), vec2(0.018, 0.025), 0.55, 1.10);
+          float headSafe = clamp(max(faceProtect, neckProtect), 0.0, 1.0);
+
+          // ====== 2. Cute Ahoge Curl Bobbing & Flutter ======
+          // Root at (0.503, 0.448), graceful tip curling up to (0.514, 0.402)
+          float ahogeArea = ellipseMask(uvP, vec2(0.504, 0.420), vec2(0.028, 0.032), 0.35, 1.0);
+          float ahogeRootLock = smoothstep(0.447, 0.422, uvP.y);
+          float ahogeWeight = ahogeArea * ahogeRootLock * (1.0 - headSafe);
+          float ahogeTipFactor = clamp((0.447 - uvP.y) / 0.047, 0.0, 1.0);
+          float ahogeSway = sin(u_time * 2.35 + 0.3) * 0.62 + sin(u_time * 4.05 + 1.1) * 0.38;
+          uvFinal.x -= ahogeWeight * ahogeTipFactor * ahogeSway * 0.0029 * u_windGust;
+          uvFinal.y += ahogeWeight * ahogeTipFactor * (cos(u_time * 2.35) * 0.0012 + sin(u_time * 4.9) * 0.00045) * u_windGust;
+
+          // ====== 3. Short Hair Tips & Wispy Side Strand Flutter ======
+          float backHairMask = ellipseMask(uvP, vec2(0.533, 0.546), vec2(0.029, 0.066), 0.25, 1.0)
+                             * smoothstep(0.488, 0.555, uvP.y);
+          float chinLockMask = ellipseMask(uvP, vec2(0.478, 0.566), vec2(0.016, 0.022), 0.25, 1.0);
+          float hairTipsMask = clamp(max(backHairMask, chinLockMask), 0.0, 1.0) * (1.0 - headSafe);
+          float hairWave = sin(u_time * 2.75 - uvP.y * 28.0) * 0.64
+                         + sin(u_time * 4.65 - uvP.y * 46.0 + 1.2) * 0.36;
+          uvFinal.x -= hairTipsMask * (hairWave * 0.0019 + (u_windGust - 1.0) * 0.0008);
+          uvFinal.y += hairTipsMask * cos(u_time * 2.45 - uvP.x * 24.0) * 0.00085 * u_windGust;
+
+          // ====== 4. Subtle Torso Breathing & White Shirt Hem Breeze ======
+          float breathCycle = sin(u_time * 1.12);
+          float chestMask = ellipseMask(uvP, vec2(0.494, 0.690), vec2(0.046, 0.095), 0.25, 1.0) * (1.0 - headSafe);
+          uvFinal.y += chestMask * breathCycle * 0.0009;
+          uvFinal.x += chestMask * (uvP.x - 0.494) * breathCycle * 0.010;
+
+          float shirtHemMask = ellipseMask(uvP, vec2(0.494, 0.822), vec2(0.048, 0.064), 0.30, 1.0)
+                             * smoothstep(0.735, 0.835, uvP.y)
+                             * (1.0 - smoothstep(0.862, 0.892, uvP.y));
+          float shirtWave = sin(uvP.x * 26.0 + uvP.y * 10.0 - u_time * 2.65) * 0.68
+                          + sin(uvP.x * 44.0 - u_time * 4.2 + 0.7) * 0.32;
+          uvFinal.x -= shirtHemMask * shirtWave * 0.0018 * u_windGust;
+          uvFinal.y += shirtHemMask * cos(uvP.x * 24.0 - u_time * 2.4) * 0.0010 * u_windGust;
+
+          // ====== 5. Outstretched Right Arm & Open Hand Gentle Sway ======
+          vec2 shoulder = vec2(0.518, 0.674);
+          vec2 fingertips = vec2(0.580, 0.832);
+          vec2 armVec = fingertips - shoulder;
+          float armLenSq = max(dot(armVec, armVec), 1e-6);
+          float armT = clamp(dot(uvP - shoulder, armVec) / armLenSq, 0.0, 1.0);
+          float armMask = capsuleMask(uvP, shoulder, fingertips, 0.016, 0.036)
+                        * smoothstep(0.08, 0.42, armT);
+          float armAngle = (sin(u_time * 1.18 - 0.5) * 0.011 + sin(u_time * 2.25) * 0.0032) * u_windGust;
+          vec2 relArm = uvP - shoulder;
+          vec2 armRotOffset = vec2(-relArm.y, relArm.x) * armAngle;
+          uvFinal -= armMask * armRotOffset;
+
+          // ====== 6. Pleated Navy Skirt Billowing in the Evening Wind ======
+          float skirtBody = ellipseMask(uvP, vec2(0.506, 0.916), vec2(0.068, 0.076), 0.32, 1.0);
+          float skirtFlare = ellipseMask(uvP, vec2(0.548, 0.918), vec2(0.044, 0.056), 0.25, 1.0);
+          float legProtect = ellipseMask(uvP, vec2(0.488, 0.992), vec2(0.022, 0.028), 0.35, 1.0);
+          float skirtDrop = smoothstep(0.844, 0.908, uvP.y);
+          float windTail = 0.68 + 0.68 * smoothstep(0.492, 0.568, uvP.x);
+          float skirtMask = clamp(max(skirtBody, skirtFlare), 0.0, 1.0) * skirtDrop * (1.0 - legProtect);
+
+          float skirtPhase = uvP.x * 34.0 + uvP.y * 14.0 - u_time * 3.05;
+          float sw1 = sin(skirtPhase);
+          float sw2 = sin(skirtPhase * 1.82 - u_time * 1.55 + 1.15) * 0.45;
+          float sw3 = sin(uvP.x * 56.0 - u_time * 4.75 + 0.4) * 0.22;
+          float skirtWaveX = (sw1 * 0.0027 + sw2 * 0.0014 + sw3 * 0.0007) * windTail * u_windGust;
+          float skirtWaveY = (cos(skirtPhase * 0.94) * 0.0021 + cos(skirtPhase * 1.68 + 0.9) * 0.0010) * windTail * u_windGust;
+          uvFinal.x -= skirtMask * skirtWaveX;
+          uvFinal.y += skirtMask * skirtWaveY;
+
+          // ====== 7. Towering Cumulus & Left Cloud Bank Slow Drift & Billow ======
+          float cloudDriftX = sin(uvP.y * 7.5 - u_time * 0.21) * 0.0021
+                            + sin(uvP.y * 14.0 + uvP.x * 5.0 - u_time * 0.34) * 0.0009;
+          float cloudBillowY = cos(uvP.x * 8.0 - u_time * 0.17) * 0.0015
+                             + sin(uvP.x * 15.0 - uvP.y * 7.0 + u_time * 0.27) * 0.0007;
+          uvFinal.x -= skyClouds * cloudDriftX;
+          uvFinal.y -= skyClouds * cloudBillowY;
+
+          // Keep sample strictly within safe interior bounds
+          uvFinal = clamp(uvFinal, vec2(0.001), vec2(0.999));
+
+          // ====== 8. Razor-Sharp 5-Tap CAS Sampling ======
+          vec3 col = sampleCrisp(uvFinal, 0.34);
+
+          // ====== 9. Warm Golden Rim-Light & Horizon Radiance Breathing ======
+          float luma = dot(col, vec3(0.299, 0.587, 0.114));
+          float warmth = smoothstep(0.04, 0.26, col.r - col.b);
+          float brightWarm = smoothstep(0.64, 0.93, luma) * warmth;
+
+          // Sunlit golden peaks along the towering right cumulus western edge
+          float peakRegion = ellipseMask(uvP, vec2(0.715, 0.315), vec2(0.165, 0.300), 0.20, 1.0) * (1.0 - girlMask);
+          float peakPulse = 0.52 + 0.48 * sin(u_time * 0.72 + uvP.y * 4.2);
+          float rimGlow = peakRegion * brightWarm * peakPulse;
+
+          // Warm golden horizon sunlight glow on left-center
+          float horizonRegion = ellipseMask(uvP, vec2(0.265, 0.770), vec2(0.210, 0.145), 0.15, 1.0) * (1.0 - girlMask);
+          float horizonPulse = 0.55 + 0.45 * sin(u_time * 0.58 - 0.6);
+          float horizonGlow = horizonRegion * smoothstep(0.60, 0.94, luma) * horizonPulse;
+
+          // Whisper-soft golden sunset rim on the girl's sunlit left edge
+          float girlRimZone = ellipseMask(uvP, vec2(0.470, 0.640), vec2(0.042, 0.210), 0.20, 1.0) * girlMask;
+          float girlRim = girlRimZone * smoothstep(0.52, 0.88, luma) * (0.55 + 0.45 * sin(u_time * 0.64));
+
+          col += vec3(1.00, 0.78, 0.44) * rimGlow * 0.095;
+          col += vec3(1.00, 0.85, 0.58) * horizonGlow * 0.080;
+          col += vec3(1.00, 0.80, 0.54) * girlRim * 0.032;
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `;
+
+      function compileShader(type, source) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+          console.error('Shader compile error:', gl.getShaderInfoLog(shader));
+          gl.deleteShader(shader);
+          return null;
+        }
+        return shader;
+      }
+
+      function initWebGL() {
+        if (!gl) return false;
+        const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+        const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+        if (!vs || !fs) return false;
+
+        program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          console.error('Program link error:', gl.getProgramInfoLog(program));
+          return false;
+        }
+
+        gl.useProgram(program);
+
+        posBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuffer);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+          gl.STATIC_DRAW
+        );
+        const posLoc = gl.getAttribLocation(program, 'a_pos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        uniforms = {
+          u_tex: gl.getUniformLocation(program, 'u_tex'),
+          u_texelSize: gl.getUniformLocation(program, 'u_texelSize'),
+          u_resolution: gl.getUniformLocation(program, 'u_resolution'),
+          u_imageAspect: gl.getUniformLocation(program, 'u_imageAspect'),
+          u_zoomSafety: gl.getUniformLocation(program, 'u_zoomSafety'),
+          u_time: gl.getUniformLocation(program, 'u_time'),
+          u_mouse: gl.getUniformLocation(program, 'u_mouse'),
+          u_windGust: gl.getUniformLocation(program, 'u_windGust')
+        };
+
+        texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+        return true;
+      }
+
+      function uploadTexture(img) {
+        if (!gl || !texture) return;
+        texW = img.naturalWidth || 3840;
+        texH = img.naturalHeight || 2160;
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        glReady = true;
+      }
+
+      glCanvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        glReady = false;
+      });
+
+      glCanvas.addEventListener('webglcontextrestored', () => {
+        if (initWebGL() && loadedImage) {
+          uploadTexture(loadedImage);
+          resize();
+        }
+      });
+
+      initWebGL();
+
+      // Load 4K artwork (prefers inline data URL for WKWebView file:// zero-CORS safety)
+      function loadArtwork() {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          loadedImage = img;
+          uploadTexture(img);
+        };
+        img.onerror = () => {
+          if (img.src !== './assets/artwork.jpg') {
+            img.src = './assets/artwork.jpg';
+          }
+        };
+        img.src = window.WALLPAPER_ARTWORK_DATA_URL || './assets/artwork.jpg';
+      }
+      loadArtwork();
+
+      // ====== 2D Canvas Interactive Overlay (Dandelion Seeds, Golden Motes, Sun-Rays, Distant Birds) ======
+      const MOTE_COLORS = [
+        [255, 249, 232],
+        [255, 224, 154],
+        [255, 198, 132],
+        [255, 184, 152]
+      ];
+
+      function rand(min, max) {
+        return min + Math.random() * (max - min);
+      }
+
+      function mapArtworkUVToScreen(uvX, uvY) {
+        const imageAspect = texW / Math.max(texH, 1);
+        const viewAspect = viewW / Math.max(viewH, 1);
+        let scaleX = 1.0;
+        let scaleY = 1.0;
+        if (viewAspect > imageAspect) {
+          scaleY = imageAspect / viewAspect;
+        } else {
+          scaleX = viewAspect / imageAspect;
+        }
+        const sx = ((uvX - 0.5) * CONFIG.zoomSafety / scaleX + 0.5) * viewW;
+        const sy = ((uvY - 0.5) * CONFIG.zoomSafety / scaleY + 0.5) * viewH;
+        return { x: sx, y: sy };
+      }
+
+      // Golden Light Motes
+      const motes = [];
+      function createMote(randomX) {
+        const depth = Math.random(); // 0 far, 1 near
+        const col = MOTE_COLORS[Math.floor(Math.random() * MOTE_COLORS.length)];
+        return {
+          x: randomX ? rand(-20, viewW + 20) : rand(-60, -8),
+          y: rand(viewH * 0.04, viewH * 0.94),
+          vx: rand(9, 24) * (0.55 + depth * 0.85),
+          vy: rand(-7.5, -1.5) * (0.5 + depth * 0.7),
+          size: rand(1.1, 3.6) * (0.65 + depth * 0.9),
+          depth: depth,
+          alpha: rand(0.22, 0.72),
+          phase: rand(0, Math.PI * 2),
+          twinkleSpeed: rand(1.1, 2.8),
+          wobbleFreq: rand(0.5, 1.3),
+          col: col,
+          boostX: 0,
+          boostY: 0
+        };
+      }
+
+      // Delicate Botanical Dandelion Seeds
+      const dandelions = [];
+      function createDandelion(randomX) {
+        const depth = rand(0.35, 1.0);
+        return {
+          x: randomX ? rand(0, viewW) : rand(-80, -15),
+          y: rand(viewH * 0.14, viewH * 0.92),
+          vx: rand(18, 36) * (0.65 + depth * 0.65),
+          vy: rand(-10, -2.5),
+          scale: rand(0.65, 1.25) * (0.75 + depth * 0.45),
+          depth: depth,
+          alpha: rand(0.38, 0.78),
+          phase: rand(0, Math.PI * 2),
+          tiltSpeed: rand(0.8, 1.7),
+          baseTilt: rand(0.22, 0.52),
+          boostX: 0,
+          boostY: 0
+        };
+      }
+
+      // Occasional Distant Silhouette Birds
+      let birdFlock = [];
+      let nextFlockTimer = 2.4;
+
+      function spawnBirdFlock() {
+        const dir = Math.random() < 0.72 ? 1 : -1;
+        const count = 2 + Math.floor(Math.random() * 3); // 2 to 4 birds
+        const baseY = rand(viewH * 0.13, viewH * 0.39);
+        const startX = dir > 0 ? -45 : viewW + 45;
+        const baseSpeed = rand(24, 38) * (viewW / 1920);
+        birdFlock = [];
+        for (let i = 0; i < count; i++) {
+          birdFlock.push({
+            x: startX - dir * (i * rand(22, 42)),
+            y: baseY + (i - (count - 1) * 0.5) * rand(10, 20) + rand(-6, 6),
+            vx: dir * (baseSpeed + rand(-3, 3)),
+            vy: rand(-2.2, 1.4),
+            span: rand(5.2, 8.2) * Math.max(0.75, Math.min(1.25, viewW / 1600)),
+            phase: rand(0, Math.PI * 2),
+            flapFreq: rand(4.4, 5.8),
+            glideBias: rand(0.2, 0.5),
+            alpha: rand(0.28, 0.48),
+            dir: dir
+          });
+        }
+      }
+
+      function initParticles() {
+        motes.length = 0;
+        for (let i = 0; i < CONFIG.moteCount; i++) {
+          motes.push(createMote(true));
+        }
+        dandelions.length = 0;
+        for (let i = 0; i < CONFIG.dandelionCount; i++) {
+          dandelions.push(createDandelion(true));
+        }
+      }
+
+      function resize() {
+        viewW = window.innerWidth || 1920;
+        viewH = window.innerHeight || 1080;
+        dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDPR);
+
+        const pw = Math.max(1, Math.round(viewW * dpr));
+        const ph = Math.max(1, Math.round(viewH * dpr));
+
+        if (glCanvas.width !== pw || glCanvas.height !== ph) {
+          glCanvas.width = pw;
+          glCanvas.height = ph;
+        }
+        if (fxCanvas.width !== pw || fxCanvas.height !== ph) {
+          fxCanvas.width = pw;
+          fxCanvas.height = ph;
+        }
+        if (gl) {
+          gl.viewport(0, 0, pw, ph);
+        }
+      }
+
+      resize();
+      initParticles();
+      window.addEventListener('resize', resize);
+
+      // ====== Draw 2D Golden-Hour Sun-Rays & Lens Shimmer ======
+      function drawSunRays(ctx, t, mx, my) {
+        const sun = mapArtworkUVToScreen(CONFIG.sunOriginUV.x, CONFIG.sunOriginUV.y);
+        const ox = sun.x - mx * 14;
+        const oy = sun.y - my * 9;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+
+        // Soft warm golden horizon breathing halo
+        const haloPulse = 0.78 + 0.22 * Math.sin(t * 0.62);
+        const haloR = Math.max(viewW, viewH) * 0.34;
+        const haloGrad = ctx.createRadialGradient(ox, oy, 0, ox, oy, haloR);
+        haloGrad.addColorStop(0, 'rgba(255, 232, 174, ' + (0.14 * haloPulse).toFixed(4) + ')');
+        haloGrad.addColorStop(0.35, 'rgba(255, 198, 134, ' + (0.075 * haloPulse).toFixed(4) + ')');
+        haloGrad.addColorStop(0.75, 'rgba(255, 168, 140, ' + (0.022 * haloPulse).toFixed(4) + ')');
+        haloGrad.addColorStop(1, 'rgba(255, 160, 140, 0)');
+        ctx.fillStyle = haloGrad;
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // Diagonal breathing golden sun-rays radiating up-right from horizon gap
+        const rayAngles = [-1.08, -0.88, -0.68, -0.49, -0.32];
+        const rayWidths = [0.095, 0.13, 0.11, 0.14, 0.085];
+        const rayLen = Math.hypot(viewW, viewH) * 0.92;
+
+        for (let i = 0; i < rayAngles.length; i++) {
+          const sway = Math.sin(t * (0.28 + i * 0.07) + i * 1.4) * 0.018;
+          const angle = rayAngles[i] + sway + mx * 0.015;
+          const halfW = rayWidths[i] * 0.5;
+          const breath = 0.5 + 0.5 * Math.sin(t * (0.48 + i * 0.11) + i * 1.9);
+          const alpha = (0.024 + 0.032 * breath);
+
+          const x1 = ox + Math.cos(angle - halfW) * rayLen;
+          const y1 = oy + Math.sin(angle - halfW) * rayLen;
+          const x2 = ox + Math.cos(angle + halfW) * rayLen;
+          const y2 = oy + Math.sin(angle + halfW) * rayLen;
+          const xm = ox + Math.cos(angle) * rayLen;
+          const ym = oy + Math.sin(angle) * rayLen;
+
+          const grad = ctx.createLinearGradient(ox, oy, xm, ym);
+          grad.addColorStop(0, 'rgba(255, 228, 166, ' + (alpha * 1.15).toFixed(4) + ')');
+          grad.addColorStop(0.45, 'rgba(255, 202, 146, ' + (alpha * 0.65).toFixed(4) + ')');
+          grad.addColorStop(1, 'rgba(255, 184, 150, 0)');
+
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(ox, oy);
+          ctx.lineTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Delicate cinema lens shimmer orbs along sun-to-center axis
+        const cx = viewW * 0.5;
+        const cy = viewH * 0.5;
+        const dx = cx - ox;
+        const dy = cy - oy;
+        const flarePositions = [0.58, 1.18, 1.52];
+        const flareRadii = [34, 58, 22];
+        const flareAlphas = [0.045, 0.032, 0.038];
+
+        for (let i = 0; i < flarePositions.length; i++) {
+          const fp = flarePositions[i];
+          const fx = ox + dx * fp + mx * (12 + i * 7);
+          const fy = oy + dy * fp + my * (8 + i * 5);
+          const r = flareRadii[i] * Math.min(1.3, viewW / 1440);
+          const shimmer = 0.72 + 0.28 * Math.sin(t * (0.9 + i * 0.35) + i * 2.1);
+          const fg = ctx.createRadialGradient(fx, fy, 0, fx, fy, r);
+          fg.addColorStop(0, 'rgba(255, 236, 188, ' + (flareAlphas[i] * shimmer).toFixed(4) + ')');
+          fg.addColorStop(0.55, 'rgba(255, 196, 156, ' + (flareAlphas[i] * 0.45 * shimmer).toFixed(4) + ')');
+          fg.addColorStop(1, 'rgba(255, 184, 160, 0)');
+          ctx.fillStyle = fg;
+          ctx.beginPath();
+          ctx.arc(fx, fy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      // ====== Draw Floating Golden Light Motes ======
+      function updateAndDrawMotes(ctx, dt, t, cursorX, cursorY, windX, windY) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+
+        const influenceR = Math.min(viewW, viewH) * 0.24;
+        const influenceR2 = influenceR * influenceR;
+
+        for (let i = 0; i < motes.length; i++) {
+          const p = motes[i];
+
+          // Interactive mouse wind stream
+          const dx = p.x - cursorX;
+          const dy = p.y - cursorY;
+          const dist2 = dx * dx + dy * dy;
+          if (dist2 < influenceR2 && mouse.active > 0.01) {
+            const dist = Math.sqrt(dist2) + 1;
+            const falloff = (1 - dist / influenceR) * mouse.active;
+            // Combine cursor movement wake + subtle gentle breeze deflection
+            p.boostX += (windX * 420 + (dx / dist) * 14) * falloff * dt * (0.6 + p.depth * 0.7);
+            p.boostY += (windY * 420 + (dy / dist) * 10) * falloff * dt * (0.6 + p.depth * 0.7);
+          }
+
+          p.boostX *= Math.pow(0.24, dt);
+          p.boostY *= Math.pow(0.24, dt);
+
+          const driftY = Math.sin(t * p.wobbleFreq + p.phase) * 7.5;
+          p.x += (p.vx * windGust + p.boostX) * dt;
+          p.y += (p.vy + driftY + p.boostY) * dt;
+
+          if (p.x > viewW + 40) {
+            p.x = -25;
+            p.y = rand(viewH * 0.05, viewH * 0.96);
+          } else if (p.x < -50) {
+            p.x = viewW + 25;
+          }
+          if (p.y < -30) {
+            p.y = viewH + 20;
+            p.x = rand(0, viewW * 0.85);
+          } else if (p.y > viewH + 40) {
+            p.y = -20;
+          }
+
+          const twinkle = 0.58 + 0.42 * Math.sin(t * p.twinkleSpeed + p.phase);
+          const a = p.alpha * twinkle;
+          const r = p.size * (0.9 + 0.16 * twinkle);
+          const [cr, cg, cb] = p.col;
+
+          // Soft golden glow halo
+          const glowR = r * 3.8;
+          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glowR);
+          g.addColorStop(0, 'rgba(' + cr + ',' + cg + ',' + cb + ',' + a.toFixed(3) + ')');
+          g.addColorStop(0.35, 'rgba(' + cr + ',' + cg + ',' + cb + ',' + (a * 0.36).toFixed(3) + ')');
+          g.addColorStop(1, 'rgba(' + cr + ',' + cg + ',' + cb + ',0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, glowR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Bright warm core
+          ctx.fillStyle = 'rgba(255, 252, 240, ' + Math.min(1, a * 1.15).toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, Math.max(0.7, r * 0.52), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      // ====== Draw Delicate Sunset Dandelion Seeds ======
+      function updateAndDrawDandelions(ctx, dt, t, cursorX, cursorY, windX, windY) {
+        const influenceR = Math.min(viewW, viewH) * 0.28;
+        const influenceR2 = influenceR * influenceR;
+
+        ctx.save();
+        for (let i = 0; i < dandelions.length; i++) {
+          const d = dandelions[i];
+
+          const dx = d.x - cursorX;
+          const dy = d.y - cursorY;
+          const dist2 = dx * dx + dy * dy;
+          if (dist2 < influenceR2 && mouse.active > 0.01) {
+            const dist = Math.sqrt(dist2) + 1;
+            const falloff = (1 - dist / influenceR) * mouse.active;
+            d.boostX += (windX * 520 + (dx / dist) * 18) * falloff * dt;
+            d.boostY += (windY * 520 - 10 + (dy / dist) * 12) * falloff * dt;
+          }
+
+          d.boostX *= Math.pow(0.28, dt);
+          d.boostY *= Math.pow(0.28, dt);
+
+          const floatWave = Math.sin(t * d.tiltSpeed + d.phase);
+          d.x += (d.vx * windGust + d.boostX) * dt;
+          d.y += (d.vy + floatWave * 11 + d.boostY) * dt;
+
+          if (d.x > viewW + 70) {
+            d.x = -55;
+            d.y = rand(viewH * 0.16, viewH * 0.94);
+          } else if (d.x < -80) {
+            d.x = viewW + 40;
+          }
+          if (d.y < -50) {
+            d.y = viewH + 30;
+            d.x = rand(0, viewW * 0.78);
+          } else if (d.y > viewH + 60) {
+            d.y = -30;
+          }
+
+          const tilt = d.baseTilt + floatWave * 0.24 + d.boostX * 0.0025;
+          const s = d.scale;
+          const a = d.alpha * (0.82 + 0.18 * Math.sin(t * 1.4 + d.phase));
+
+          ctx.save();
+          ctx.translate(d.x, d.y);
+          ctx.rotate(tilt);
+
+          // Soft sunlit halo behind the pappus crown
+          const halo = ctx.createRadialGradient(0, -6 * s, 0, 0, -6 * s, 11 * s);
+          halo.addColorStop(0, 'rgba(255, 232, 178, ' + (a * 0.36).toFixed(3) + ')');
+          halo.addColorStop(1, 'rgba(255, 210, 152, 0)');
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(0, -6 * s, 11 * s, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Gossamer stem
+          ctx.strokeStyle = 'rgba(255, 244, 224, ' + (a * 0.72).toFixed(3) + ')';
+          ctx.lineWidth = 0.85 * s;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(0, 5.5 * s);
+          ctx.lineTo(0, -4.2 * s);
+          ctx.stroke();
+
+          // Tiny golden seed achene at base
+          ctx.fillStyle = 'rgba(255, 212, 146, ' + (a * 0.92).toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.ellipse(0, 6.4 * s, 1.15 * s, 2.2 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Fine radial pappus umbrella wisps
+          ctx.strokeStyle = 'rgba(255, 248, 234, ' + (a * 0.78).toFixed(3) + ')';
+          ctx.lineWidth = 0.62 * s;
+          const rays = 7;
+          for (let r = 0; r < rays; r++) {
+            const frac = (r / (rays - 1)) - 0.5; // -0.5 .. 0.5
+            const ang = -Math.PI * 0.5 + frac * 1.95;
+            const len = (5.8 + (1 - Math.abs(frac) * 1.2) * 2.2) * s;
+            const ex = Math.cos(ang) * len;
+            const ey = -4.2 * s + Math.sin(ang) * len;
+            const cx1 = ex * 0.52;
+            const cy1 = -4.2 * s + Math.sin(ang) * len * 0.72 - 1.1 * s;
+            ctx.beginPath();
+            ctx.moveTo(0, -4.2 * s);
+            ctx.quadraticCurveTo(cx1, cy1, ex, ey);
+            ctx.stroke();
+          }
+
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // ====== Draw Occasional Distant Silhouette Birds ======
+      function updateAndDrawBirds(ctx, dt, t) {
+        if (birdFlock.length === 0) {
+          nextFlockTimer -= dt;
+          if (nextFlockTimer <= 0) {
+            spawnBirdFlock();
+            nextFlockTimer = rand(11, 20);
+          }
+          return;
+        }
+
+        let anyVisible = false;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        for (let i = 0; i < birdFlock.length; i++) {
+          const b = birdFlock[i];
+          b.x += b.vx * dt;
+          b.y += (b.vy + Math.sin(t * 0.8 + b.phase) * 2.4) * dt;
+
+          if (b.x > -90 && b.x < viewW + 90) {
+            anyVisible = true;
+          }
+
+          // Smooth fade in/out near screen edges
+          const edgeFade = Math.min(
+            1,
+            Math.max(0, Math.min(b.x + 30, viewW + 30 - b.x) / 140)
+          );
+          if (edgeFade <= 0.01) continue;
+
+          // Alternating gentle wing-flaps and calm glides
+          const glideCycle = Math.sin(t * 0.65 + b.phase);
+          const flapAmp = glideCycle > b.glideBias ? 0.25 : 1.0;
+          const flap = Math.sin(t * b.flapFreq + b.phase) * flapAmp;
+          const wingY = -b.span * (0.22 + 0.42 * flap);
+          const tipY = wingY + b.span * (0.18 - 0.16 * flap);
+
+          ctx.strokeStyle = 'rgba(92, 68, 102, ' + (b.alpha * edgeFade).toFixed(3) + ')';
+          ctx.lineWidth = Math.max(1.0, b.span * 0.17);
+
+          ctx.beginPath();
+          // Left wing
+          ctx.moveTo(b.x, b.y);
+          ctx.quadraticCurveTo(b.x - b.span * 0.48, b.y + wingY, b.x - b.span, b.y + tipY);
+          // Right wing
+          ctx.moveTo(b.x, b.y);
+          ctx.quadraticCurveTo(b.x + b.span * 0.48, b.y + wingY, b.x + b.span, b.y + tipY);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+
+        if (!anyVisible) {
+          birdFlock = [];
+        }
+      }
+
+      // ====== Main 60FPS Render Loop ======
+      function renderFrame(dt) {
+        animTime += dt;
+
+        // Smooth mouse interpolation & velocity decay
+        const ease = 1 - Math.exp(-dt * 4.5);
+        mouse.x += (mouse.tx - mouse.x) * ease;
+        mouse.y += (mouse.ty - mouse.y) * ease;
+        mouse.vx *= Math.exp(-dt * 5.2);
+        mouse.vy *= Math.exp(-dt * 5.2);
+        mouse.active *= Math.exp(-dt * 0.55);
+
+        // Organic wind gust strength reacting softly to time + mouse sweep
+        const baseGust = 1.0
+          + 0.22 * Math.sin(animTime * 0.52)
+          + 0.14 * Math.sin(animTime * 1.19 + 1.3);
+        const mouseGust = Math.min(0.42, Math.abs(mouse.vx) * 6.5);
+        const targetGust = baseGust + mouseGust;
+        windGust += (targetGust - windGust) * (1 - Math.exp(-dt * 3.0));
+
+        const mx = (mouse.x - 0.5) * 2.0;
+        const my = (mouse.y - 0.5) * 2.0;
+
+        // 1. WebGL Pass
+        if (gl && glReady && program && uniforms) {
+          gl.useProgram(program);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+
+          gl.uniform1i(uniforms.u_tex, 0);
+          gl.uniform2f(uniforms.u_texelSize, 1.0 / texW, 1.0 / texH);
+          gl.uniform2f(uniforms.u_resolution, glCanvas.width, glCanvas.height);
+          gl.uniform1f(uniforms.u_imageAspect, texW / Math.max(texH, 1));
+          gl.uniform1f(uniforms.u_zoomSafety, CONFIG.zoomSafety);
+          gl.uniform1f(uniforms.u_time, animTime);
+          gl.uniform2f(uniforms.u_mouse, mx, my);
+          gl.uniform1f(uniforms.u_windGust, windGust);
+
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+
+        // 2. 2D FX Overlay Pass
+        if (fxCtx) {
+          fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          fxCtx.clearRect(0, 0, viewW, viewH);
+
+          drawSunRays(fxCtx, animTime, mx, my);
+          updateAndDrawBirds(fxCtx, dt, animTime);
+          updateAndDrawMotes(fxCtx, dt, animTime, mouse.x * viewW, mouse.y * viewH, mouse.vx, mouse.vy);
+          updateAndDrawDandelions(fxCtx, dt, animTime, mouse.x * viewW, mouse.y * viewH, mouse.vx, mouse.vy);
+        }
+
+        // 3. Clock Update (checked once per second)
+        clockAccum += dt;
+        if (clockAccum >= 1.0) {
+          clockAccum = 0;
+          updateClock();
+        }
+      }
+
+      function loop(now) {
+        if (pausedByHost || document.hidden) {
+          rafId = null;
+          return;
+        }
+        rafId = requestAnimationFrame(loop);
+
+        const elapsedMs = now - lastFrameTime;
+        if (elapsedMs < frameInterval - 1.5) return;
+        lastFrameTime = now;
+
+        const dt = Math.min(Math.max(elapsedMs / 1000, 0.001), 0.04);
+        renderFrame(dt);
+      }
+
+      lastFrameTime = performance.now();
+      rafId = requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
